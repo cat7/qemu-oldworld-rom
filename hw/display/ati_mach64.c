@@ -1,18 +1,14 @@
 /*
  * QEMU ATI Mach64 "3D Rage Pro" emulation
  *
- * See ati_mach64.h for background: this models the ATI Mach64 "3D Rage
- * Pro" chip (PCI vendor 0x1002, device 0x4750, revision 0x5c) -- the
- * identity directly confirmed by this machine's own real Open Firmware
- * device-tree dump. Milestone scope: correct PCI identity/BAR layout,
- * enough CRTC/DAC/config register modeling for native ROM boot-time
- * probing and a basic mode-set, a linear framebuffer, and the hardware
- * cursor. The 2D BitBLT engine, 3D pipeline/CCE, overlay/video-in
- * registers and true DDC/I2C are deliberately not modeled -- classic
- * Mac OS QuickDraw always has a software fallback per pixel depth, so
- * none of that is boot-blocking. There is currently no 2D or 3D
- * acceleration of any kind; all drawing goes through QuickDraw's
- * software rasterizer into plain VRAM.
+ * The ATI Mach64 "3D Rage Pro" (PCI 0x1002:0x4750, revision 0x5c), as
+ * in the Beige G3's Open Firmware device tree: PCI identity and BARs,
+ * CRTC, DAC and PLL, the linear framebuffer and the hardware cursor.
+ * Also modelled: the 2D GUI engine (ati_mach64_2d.c), the
+ * GUI-table bus master, the scaler and overlay for video, and DDC
+ * through the GP_IO bit-banged I2C lines. The 3D setup engine is
+ * trace-only: triangles are decoded and traced, not drawn. Not
+ * modelled: the system bus master, video capture, MPP and VIP.
  *
  * This work is licensed under the GNU GPL license version 2 or later.
  */
