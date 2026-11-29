@@ -43,6 +43,8 @@ struct KBDState {
     QemuInputHandlerState *hs;
     uint8_t data[128];
     int rptr, wptr, count;
+    /* keys held down right now, one bit per ADB keycode */
+    uint8_t held[16];
 };
 
 
@@ -189,6 +191,58 @@ static void adb_kbd_put_keycode(void *opaque, int keycode)
     }
 }
 
+static bool adb_kbd_held(KBDState *s, int keycode)
+{
+    return s->held[keycode >> 3] & (1 << (keycode & 7));
+}
+
+/*
+ * A keyboard reset or a Flush empties the event queue but not the keys
+ * under the user's fingers: the keyboard reports them again as new
+ * presses. Startup gestures depend on this -- the ROM resets and flushes
+ * ADB while the user is already holding Shift, Command-Option-P-R, or
+ * the locked-down Caps Lock that boots Mac OS 8 (Copland).
+ */
+static void adb_kbd_requeue_held(KBDState *s)
+{
+    int keycode;
+
+    for (keycode = 0; keycode < 0x7f; keycode++) {
+        if (adb_kbd_held(s, keycode)) {
+            adb_kbd_put_keycode(s, keycode);
+        }
+    }
+}
+
+/* Register 2 byte 0, active low: the modifier keys as held now */
+static uint8_t adb_kbd_modifiers(KBDState *s)
+{
+    uint8_t v = 0xff;
+
+    if (adb_kbd_held(s, ADB_KEY_DELETE)) {
+        v &= ~0x40;
+    }
+    if (adb_kbd_held(s, ADB_KEY_CAPS_LOCK)) {
+        v &= ~0x20;
+    }
+    if (adb_kbd_held(s, ADB_KEY_LEFT_CONTROL) ||
+        adb_kbd_held(s, ADB_KEY_RIGHT_CONTROL)) {
+        v &= ~0x08;
+    }
+    if (adb_kbd_held(s, ADB_KEY_LEFT_SHIFT) ||
+        adb_kbd_held(s, ADB_KEY_RIGHT_SHIFT)) {
+        v &= ~0x04;
+    }
+    if (adb_kbd_held(s, ADB_KEY_LEFT_OPTION) ||
+        adb_kbd_held(s, ADB_KEY_RIGHT_OPTION)) {
+        v &= ~0x02;
+    }
+    if (adb_kbd_held(s, ADB_KEY_COMMAND)) {
+        v &= ~0x01;
+    }
+    return v;
+}
+
 static int adb_kbd_poll(ADBDevice *d, uint8_t *obuf)
 {
     KBDState *s = ADB_KEYBOARD(d);
@@ -233,6 +287,7 @@ static int adb_kbd_request(ADBDevice *d, uint8_t *obuf,
     if ((buf[0] & 0x0f) == ADB_FLUSH) {
         /* flush keyboard fifo */
         s->wptr = s->rptr = s->count = 0;
+        adb_kbd_requeue_held(s);
         return 0;
     }
 
@@ -308,7 +363,7 @@ static int adb_kbd_request(ADBDevice *d, uint8_t *obuf,
              * everything else) was engaged. Report everything
              * released / all LEDs off.
              */
-            obuf[0] = 0xff;
+            obuf[0] = adb_kbd_modifiers(s);
             obuf[1] = 0xff;
             olen = 2;
             break;
@@ -347,6 +402,13 @@ static void adb_keyboard_event(DeviceState *dev, QemuConsole *src,
         trace_adb_device_kbd_no_key();
         return;
     }
+    if (keycode < 0x7f) {
+        if (evt->key.down) {
+            s->held[keycode >> 3] |= 1 << (keycode & 7);
+        } else {
+            s->held[keycode >> 3] &= ~(1 << (keycode & 7));
+        }
+    }
     if (evt->key.down == false) { /* if key release event */
         keycode = keycode | 0x80;   /* create keyboard break code */
     }
@@ -356,7 +418,7 @@ static void adb_keyboard_event(DeviceState *dev, QemuConsole *src,
 
 static const VMStateDescription vmstate_adb_kbd = {
     .name = "adb_kbd",
-    .version_id = 2,
+    .version_id = 3,
     .minimum_version_id = 2,
     .fields = (const VMStateField[]) {
         VMSTATE_STRUCT(parent_obj, KBDState, 0, vmstate_adb_device, ADBDevice),
@@ -364,6 +426,7 @@ static const VMStateDescription vmstate_adb_kbd = {
         VMSTATE_INT32(rptr, KBDState),
         VMSTATE_INT32(wptr, KBDState),
         VMSTATE_INT32(count, KBDState),
+        VMSTATE_BUFFER_V(held, KBDState, 3),
         VMSTATE_END_OF_LIST()
     }
 };
@@ -394,6 +457,7 @@ static void adb_kbd_reset(DeviceState *dev)
     s->rptr = 0;
     s->wptr = 0;
     s->count = 0;
+    adb_kbd_requeue_held(s);
 }
 
 static const QemuInputHandler adb_keyboard_handler = {

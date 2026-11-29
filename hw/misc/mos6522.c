@@ -908,7 +908,16 @@ void mos6522_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
         }
         break;
     case VIA_REG_SR:
+        /*
+         * Reading or writing the shift register clears its interrupt
+         * flag (R6522 data sheet). Copland's Cuda driver writes the next
+         * byte from its SR interrupt handler without reading SR first;
+         * with the flag left set the VIA line never drops, so Cuda's
+         * next byte-done cannot raise a new edge.
+         */
         s->sr = val;
+        s->ifr &= ~SR_INT;
+        mos6522_update_irq(s);
         break;
     case VIA_REG_ACR:
         s->acr = val;

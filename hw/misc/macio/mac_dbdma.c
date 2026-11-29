@@ -1099,6 +1099,11 @@ static void dbdma_write(void *opaque, hwaddr addr,
     DBDMA_channel *ch = &s->channels[channel];
     int reg = (addr - (channel << DBDMA_CHANNEL_SHIFT)) >> 2;
 
+    if (size != 4) {
+        qemu_log_mask(LOG_UNIMP, "dbdma: %u-byte write to 0x%" HWADDR_PRIx
+                      " ignored\n", size, addr);
+        return;
+    }
     trace_dbdma_write(channel, reg, value);
     DBDMA_DPRINTFCH(ch, "writel 0x" HWADDR_FMT_plx " <= 0x%08"PRIx64"\n",
                     addr, value);
@@ -1211,6 +1216,14 @@ mask_active_if_processing:
         ch->last_read_reg = reg;
         ch->last_read_value = value;
     }
+    /*
+     * The registers are little-endian words. The TNT ROM's SCSI Manager
+     * reads the low byte of ChannelStatus to poll the 53C94's DRQ (s5).
+     */
+    if (size < 4) {
+        value >>= 8 * (addr & 3);
+        value &= size == 1 ? 0xff : 0xffff;
+    }
     return value;
 }
 
@@ -1219,7 +1232,7 @@ static const MemoryRegionOps dbdma_ops = {
     .write = dbdma_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
     .valid = {
-        .min_access_size = 4,
+        .min_access_size = 1,
         .max_access_size = 4,
     },
 };

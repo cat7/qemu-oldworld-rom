@@ -84,12 +84,16 @@ static const char *esp_phase_names[8] = {
     "(reserved)", "(reserved)", "MESSAGE OUT", "MESSAGE IN"
 };
 
+static void esp_update_drq(ESPState *s);
+
 static void esp_set_phase(ESPState *s, uint8_t phase)
 {
     s->rregs[ESP_RSTAT] &= ~7;
     s->rregs[ESP_RSTAT] |= phase;
 
     trace_esp_set_phase(esp_phase_names[phase]);
+    /* the bus phase sets the direction DRQ asks for */
+    esp_update_drq(s);
 }
 
 static uint8_t esp_get_phase(ESPState *s)
@@ -491,7 +495,12 @@ static uint32_t esp_dma_clamp(ESPState *s, uint32_t len)
     }
     avail = s->dma_memory_avail(s->dma_opaque);
     if (len > avail) {
+        /*
+         * The chip keeps DRQ asserted while it waits for the external
+         * engine; software that moves the bytes itself polls that line.
+         */
         s->dma_starved = true;
+        esp_update_drq(s);
         return avail;
     }
     return len;

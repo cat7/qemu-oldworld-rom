@@ -856,15 +856,43 @@ static bool cuda_cmd_timer_tickle(CUDAState *s,
  * these but only to probe/initialize, not to stream real data through
  * this path (PRAM is already reachable via CUDA_GET_PRAM/SET_PRAM).
  */
+#define CUDA_MCU_READ_MAX  (sizeof(((CUDAState *)0)->data_in) - 3)
+
 static bool cuda_cmd_read_mcu_mem(CUDAState *s,
                                   const uint8_t *in_data, int in_len,
                                   uint8_t *out_data, int *out_len)
 {
+    uint16_t addr;
+    int i, n;
+
     if (in_len != 2) {
         return false;
     }
 
-    *out_len = 0;
+    /*
+     * An open-ended read of the 6805's address space: the host takes
+     * bytes until it ends the transaction. 0x100-0x1FF is PRAM. From
+     * 0xF00 the firmware ROM starts with a header -- copyright string,
+     * then version words -- that Copland's RTC plug-in reads to verify
+     * the hardware; answer with DingusPPC's stand-in (Cuda 2.29).
+     */
+    addr = (in_data[0] << 8) | in_data[1];
+    n = CUDA_MCU_READ_MAX;
+    memset(out_data, 0, n);
+    if (addr >= 0x100 && addr <= 0x1ff) {
+        for (i = 0; i < n; i++) {
+            out_data[i] = s->pram[(addr - 0x100 + i) % sizeof(s->pram)];
+        }
+    } else if (addr >= 0xf00) {
+        static const uint8_t rom_header[] = {
+            0x00,               /* empty copyright string */
+            0x00, 0x19,
+            0x00, 0x02,         /* firmware version 2.29 */
+            0x00, 0x29,
+        };
+        memcpy(out_data, rom_header, sizeof(rom_header));
+    }
+    *out_len = n;
     return true;
 }
 
