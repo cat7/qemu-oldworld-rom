@@ -102,6 +102,7 @@ typedef struct ATIMach64Mode {
 
 struct ATIMach64State {
     PCIDevice parent_obj;
+    uint16_t device_id;
 
     MemoryRegion vram;
     MemoryRegion mmio;

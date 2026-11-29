@@ -2143,6 +2143,12 @@ static void ati_mach64_realize(PCIDevice *dev, Error **errp)
     ATIMach64State *s = ATI_MACH64(dev);
     Object *obj = OBJECT(dev);
 
+    /*
+     * Open Firmware 1.0.x runs an add-in card's FCode only when the ROM's
+     * PCI data structure names the card's own device id: a Mach64 GT
+     * (0x4754) expansion ROM needs device-id=0x4754.
+     */
+    pci_set_word(dev->config + PCI_DEVICE_ID, s->device_id);
     s->con = qemu_graphic_console_create(DEVICE(dev), 0, &ati_mach64_gfx_ops, s);
 
     memory_region_init_ram(&s->vram, obj, "ati-mach64-vram",
@@ -2305,6 +2311,8 @@ static const VMStateDescription vmstate_ati_mach64 = {
  * stall may no longer occur.
  */
 static const Property ati_mach64_properties[] = {
+    DEFINE_PROP_UINT16("device-id", ATIMach64State, device_id,
+                       PCI_DEVICE_ID_ATI_RAGE_PRO),
     DEFINE_PROP_BOOL("host-cursor-tracking", ATIMach64State,
                      host_cursor_tracking, true),
     /*

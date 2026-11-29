@@ -286,8 +286,12 @@ the external 53C94 as ``scsi.0``. It boots the 7200/7500/8500/9500 ROM
     -device scsi-hd,drive=hd,bus=scsi.0,scsi-id=0
 
 System 7.5.3 installs and runs. The machine also boots the Mac OS 8
-"Copland" developer release D11E4 into its microkernel, I/O system and
-file system; it does not reach the Finder yet. For Copland:
+"Copland" developer release D11E4 to its Finder. For Copland:
+
+- Use an ATI Mach64 card with the Mach64 GT FCode ROM, as the 9500
+  shipped with: ``-device ati-mach64-gt,bus=bandit@f2000000,addr=0xd,
+  device-id=0x4754,romfile=ati_mach_gt.rom``. The Rage 128's 1999 driver
+  imports LowMem, which a Copland driver cannot load, and I/O setup fails.
 
 - Keep the guest clock in 1996 (``-rtc base=1996-08-01``) for the install
   and every boot, with a later date at each boot than at the install.
