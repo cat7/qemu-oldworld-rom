@@ -170,6 +170,12 @@ static uint32_t hreg_compute_hflags_value(CPUPPCState *env)
     if (env->le_munge) {
         hflags |= 1 << HFLAGS_LE_MUNGE;
     }
+    if (env->stcx_any_ea) {
+        hflags |= 1 << HFLAGS_STCX_ANY_EA;
+    }
+    if (env->skip_debug_traps) {
+        hflags |= 1 << HFLAGS_SKIP_DBG_TRAPS;
+    }
     if ((ppc_flags & POWERPC_FLAG_SPE) && (msr & (1 << MSR_SPE))) {
         hflags |= 1 << HFLAGS_SPE;
     }

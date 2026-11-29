@@ -195,6 +195,8 @@ struct DisasContext {
     bool pr, hv, dr, le_mode;
     bool le_munge_cpu;  /* env->le_munge */
     bool le_munge;      /* MSR[LE] set on a le_munge CPU */
+    bool stcx_any_ea;   /* env->stcx_any_ea */
+    bool skip_debug_traps; /* env->skip_debug_traps */
     bool lazy_tlb_flush;
     bool need_access_type;
     int mem_idx;
@@ -3380,6 +3382,30 @@ static void gen_conditional_store(DisasContext *ctx, MemOp memop)
     tcg_gen_mov_tl(cr0, cpu_so);
     gen_set_access_type(ctx, ACCESS_RES);
     gen_addr_reg_index(ctx, EA);
+    if (ctx->stcx_any_ea) {
+        /*
+         * The 601/603/604/750 do not compare the stcx. address with the
+         * lwarx one: while the reservation stands, the store is made to
+         * whatever address stcx. names. Copland's kernel queues rely on
+         * it (lwarx the index, stwcx. the slot). The reservation is
+         * still judged by the reserved word being unchanged, as QEMU
+         * does for the same-address case; one CPU makes that exact.
+         */
+        TCGLabel *lsame = gen_new_label();
+
+        tcg_gen_brcond_tl(TCG_COND_EQ, EA, cpu_reserve, lsame);
+        tcg_gen_brcondi_tl(TCG_COND_EQ, cpu_reserve, -1, lfail);
+        tcg_gen_brcondi_tl(TCG_COND_NE, cpu_reserve_length,
+                           memop_size(memop), lfail);
+        tcg_gen_qemu_ld_tl(t0, cpu_reserve, ctx->mem_idx,
+                           DEF_MEMOP(memop) | MO_ALIGN);
+        tcg_gen_brcond_tl(TCG_COND_NE, t0, cpu_reserve_val, lfail);
+        tcg_gen_qemu_st_tl(cpu_gpr[rs], EA, ctx->mem_idx,
+                           DEF_MEMOP(memop) | MO_ALIGN);
+        tcg_gen_ori_tl(cr0, cr0, 1 << CRF_EQ_BIT);
+        tcg_gen_br(lfail);
+        gen_set_label(lsame);
+    }
     tcg_gen_brcond_tl(TCG_COND_NE, EA, cpu_reserve, lfail);
     tcg_gen_brcondi_tl(TCG_COND_NE, cpu_reserve_length, memop_size(memop), lfail);
 
@@ -6771,6 +6797,8 @@ static void ppc_tr_init_disas_context(DisasContextBase *dcbase, CPUState *cs)
     ctx->need_access_type = !mmu_is_64bit(env->mmu_model);
     ctx->le_mode = (hflags >> HFLAGS_LE) & 1;
     ctx->le_munge_cpu = (hflags >> HFLAGS_LE_MUNGE) & 1;
+    ctx->stcx_any_ea = (hflags >> HFLAGS_STCX_ANY_EA) & 1;
+    ctx->skip_debug_traps = (hflags >> HFLAGS_SKIP_DBG_TRAPS) & 1;
     ctx->le_munge = ctx->le_mode && ctx->le_munge_cpu;
     ctx->le_mode &= !ctx->le_munge;
     ctx->default_tcg_memop_mask = ctx->le_mode ? MO_LE : MO_BE;

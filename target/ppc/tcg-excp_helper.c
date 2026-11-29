@@ -70,6 +70,27 @@ static G_NORETURN void raise_exception(CPUPPCState *env, uint32_t exception)
 
 #endif /* !CONFIG_USER_ONLY */
 
+void helper_mac_debug_trap(CPUPPCState *env, target_ulong pc)
+{
+    CPUState *cs = env_cpu(env);
+    uint8_t buf[256];
+    target_ulong r3 = env->gpr[3];
+    char msg[256];
+    int len = 0;
+
+    /* r3: a Pascal string, or NULL for a bare Debugger() */
+    if (r3 && cpu_memory_rw_debug(cs, r3, buf, sizeof(buf), false) == 0) {
+        len = buf[0];
+        for (int i = 0; i < len; i++) {
+            uint8_t c = buf[1 + i];
+            msg[i] = c == '\r' ? ' ' : (c >= 0x20 && c < 0x7f) ? c : '.';
+        }
+    }
+    msg[len] = 0;
+    qemu_log_mask(LOG_GUEST_ERROR, "mac debugger trap at 0x" TARGET_FMT_lx
+                  " (lr 0x" TARGET_FMT_lx "): %s\n", pc, env->lr, msg);
+}
+
 void helper_TW(CPUPPCState *env, target_ulong arg1, target_ulong arg2,
                uint32_t flags)
 {

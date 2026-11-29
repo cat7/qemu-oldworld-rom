@@ -865,6 +865,7 @@ enum {
     HFLAGS_BE = 9,   /* MSR_BE -- from elsewhere on embedded ppc */
     HFLAGS_SE = 10,  /* MSR_SE -- from elsewhere on embedded ppc */
     HFLAGS_LE_MUNGE = 11, /* env->le_munge */
+    HFLAGS_STCX_ANY_EA = 12, /* env->stcx_any_ea */
     HFLAGS_FP = 13,  /* MSR_FP */
     HFLAGS_PR = 14,  /* MSR_PR */
     HFLAGS_PMCC0 = 15,  /* MMCR0 PMCC bit 0 */
@@ -874,6 +875,7 @@ enum {
     HFLAGS_INSN_CNT = 19, /* PMU instruction count enabled */
     HFLAGS_BHRB_ENABLE = 20, /* Summary flag for enabling BHRB */
     HFLAGS_FP_FAST = 21, /* inline host FP: FPSCR enables, NI and RN zero */
+    HFLAGS_SKIP_DBG_TRAPS = 22, /* env->skip_debug_traps */
     HFLAGS_VSX = 23, /* MSR_VSX if cpu has VSX */
     HFLAGS_VR = 25,  /* MSR_VR if cpu has VRE */
 
@@ -1401,6 +1403,10 @@ struct CPUArchState {
     uint64_t insns_flags2;
     /* MSR[LE] is the 60x address munge, not a byte swap */
     bool le_munge;
+    /* 60x stcx.: the reservation is not matched against the address */
+    bool stcx_any_ea;
+    /* Mac OS debugger traps (tw TO,r1,r1) log and continue */
+    bool skip_debug_traps;
 
     int error_code;
     uint32_t pending_interrupts;

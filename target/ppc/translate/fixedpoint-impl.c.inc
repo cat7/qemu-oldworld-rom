@@ -764,6 +764,19 @@ static bool trans_TW(DisasContext *ctx, arg_TW *a)
 {
     TCGv_i32 t0;
 
+    /*
+     * tw TO,r1,r1 with TO's "equal" bit set always traps: it is how Mac
+     * OS's Debugger, DebugStr and assertions enter the low-level
+     * debugger, r3 holding the message. With no host debugger on the
+     * serial port Copland's nub waits for one for ever; log the message
+     * and continue, as "Continue" in a debugger would.
+     */
+    if (ctx->skip_debug_traps && a->ra == 1 && a->rb == 1 &&
+        (a->rt & 0x04)) {
+        gen_helper_mac_debug_trap(tcg_env, tcg_constant_tl(ctx->cia));
+        return true;
+    }
+
     if (check_unconditional_trap(ctx, a->rt)) {
         return true;
     }
