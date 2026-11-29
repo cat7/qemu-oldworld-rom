@@ -657,6 +657,35 @@ static void gc_esp_drq(void *opaque, int n, int level)
     DBDMA_set_devstat(&s->dbdma, 0, level ? 0x20 : 0);
 }
 
+/*
+ * A real 53C94 takes microseconds at least to finish what a command
+ * started; this model interrupts within the register write. Copland's
+ * SIM checks its current-request pointer and dereferences it again a
+ * few instructions later; an interrupt landing in between clears it.
+ * Hold the rising edge back by esp-irq-delay-ns; drop it at once.
+ */
+static void gc_esp_irq_timer(void *opaque)
+{
+    GrandCentralMacIOState *gs = opaque;
+
+    qemu_irq_raise(gs->esp_irq_out);
+}
+
+static void gc_esp_irq(void *opaque, int n, int level)
+{
+    GrandCentralMacIOState *gs = opaque;
+
+    if (!level) {
+        timer_del(gs->esp_irq_timer);
+        qemu_irq_lower(gs->esp_irq_out);
+    } else if (!gs->esp_irq_delay_ns) {
+        qemu_irq_raise(gs->esp_irq_out);
+    } else if (!timer_pending(gs->esp_irq_timer)) {
+        timer_mod(gs->esp_irq_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                  gs->esp_irq_delay_ns);
+    }
+}
+
 static void macio_grandcentral_realize(PCIDevice *d, Error **errp)
 {
     MacIOState *s = MACIO(d);
@@ -713,7 +742,9 @@ static void macio_grandcentral_realize(PCIDevice *d, Error **errp)
     sbd = SYS_BUS_DEVICE(&gs->esp);
     memory_region_add_subregion(&s->bar, 0x10000,
                                 sysbus_mmio_get_region(sbd, 0));
-    sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(pic_dev, GC_SCSI_IRQ));
+    gs->esp_irq_out = qdev_get_gpio_in(pic_dev, GC_SCSI_IRQ);
+    gs->esp_irq_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, gc_esp_irq_timer, gs);
+    sysbus_connect_irq(sbd, 0, qemu_allocate_irq(gc_esp_irq, gs, 0));
     sysbus_connect_irq(sbd, 1, qemu_allocate_irq(gc_esp_drq, gs, 0));
     gs->esp_dma_bh = qemu_bh_new_guarded(gc_esp_dma_bh, gs,
                                          &DEVICE(gs)->mem_reentrancy_guard);
@@ -811,6 +842,8 @@ static const VMStateDescription vmstate_macio_grandcentral = {
 
 static const Property macio_grandcentral_properties[] = {
     DEFINE_PROP_BOOL("has-mesh", GrandCentralMacIOState, has_mesh, false),
+    DEFINE_PROP_UINT32("esp-irq-delay-ns", GrandCentralMacIOState,
+                       esp_irq_delay_ns, 0),
 };
 
 static void macio_grandcentral_class_init(ObjectClass *oc, const void *data)

@@ -277,6 +277,8 @@ static void ans_init(MachineState *machine)
         qdev_prop_set_bit(dev, "edge-triggered", true);
         /* the internal fast SCSI bus the Network Server leaves out */
         qdev_prop_set_bit(DEVICE(gc), "has-mesh", true);
+        /* give Copland's 53C94 SIM a real chip's interrupt latency */
+        qdev_prop_set_uint32(DEVICE(gc), "esp-irq-delay-ns", 50000);
     }
     pci_realize_and_unref(PCI_DEVICE(gc), bus1, &error_fatal);
     memory_region_add_subregion_overlap(&bandit1->pci_mmio, ANS_GC_BASE,

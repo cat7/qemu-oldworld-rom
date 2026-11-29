@@ -205,6 +205,10 @@ struct GrandCentralMacIOState {
     SysBusESPState esp;
     MESHState mesh;         /* internal fast SCSI; TNT only */
     bool has_mesh;
+    /* 53C94 interrupt latency; 0 = immediate */
+    uint32_t esp_irq_delay_ns;
+    QEMUTimer *esp_irq_timer;
+    qemu_irq esp_irq_out;
     DBDMA_io *esp_io;
     bool esp_io_done;
     QEMUBH *esp_dma_bh;
