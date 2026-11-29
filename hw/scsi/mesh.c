@@ -85,7 +85,7 @@ static void mesh_update_devstat(MESHState *s)
         devstat |= MESH_DEVSTAT_NO_ERR;
     }
     if (s->dbdma) {
-        DBDMA_set_devstat(s->dbdma, MESH_DMA_CHANNEL, devstat);
+        DBDMA_set_devstat(s->dbdma, s->dma_channel, devstat);
     }
 }
 
@@ -742,10 +742,22 @@ static void mesh_perform_command(MESHState *s, uint8_t cmd)
         mesh_set_phase(s, MESH_PH_BUS_FREE);
         mesh_raise_int(s, INT_CMD_DONE);
         break;
-    case SEQ_ENA_PARITY:
-    case SEQ_DIS_PARITY:
     case SEQ_ENA_RESEL:
     case SEQ_DIS_RESEL:
+        if (s->quiet_resel) {
+            /*
+             * Copland's TNT SIM arms reselection whenever the bus goes
+             * idle and takes any interrupt that follows as bus activity:
+             * a command-done interrupt here sends it straight back to
+             * re-arm, for ever. Latch the status for a poll, as
+             * DingusPPC does, without asserting the line.
+             */
+            s->int_stat |= INT_CMD_DONE;
+            break;
+        }
+        /* fall through */
+    case SEQ_ENA_PARITY:
+    case SEQ_DIS_PARITY:
         mesh_raise_int(s, INT_CMD_DONE);
         break;
     case SEQ_RESET_MESH:
@@ -907,7 +919,7 @@ static uint64_t mesh_read_one(MESHState *s, hwaddr addr)
     case MESH_SYNC_PARAMS:
         return s->sync_params;
     case MESH_MESH_ID:
-        return MESH_ID_HEATHROW;
+        return s->chip_id;
     case MESH_SEL_TIMEOUT:
         return 0;
     default:
@@ -1211,7 +1223,7 @@ static void mesh_dma_flush(DBDMA_io *io)
 void mesh_register_dma(MESHState *s, void *dbdma)
 {
     s->dbdma = dbdma;
-    DBDMA_register_channel(dbdma, MESH_DMA_CHANNEL, s->dma_irq,
+    DBDMA_register_channel(dbdma, s->dma_channel, s->dma_irq,
                            mesh_dma_rw, mesh_dma_flush, s);
     /*
      * Publish the idle lines straight away. The channel only compares a
@@ -1283,8 +1295,18 @@ static const VMStateDescription vmstate_mesh = {
     }
 };
 
+static const Property mesh_properties[] = {
+    /* 4: the cell in Heathrow; 0xE2: the TNT's standalone MESH ASIC */
+    DEFINE_PROP_UINT8("chip-id", MESHState, chip_id, MESH_ID_HEATHROW),
+    /* Heathrow wires it to DBDMA channel 0, Grand Central to 10 */
+    DEFINE_PROP_UINT8("dma-channel", MESHState, dma_channel, MESH_DMA_CHANNEL),
+    /* Enable/Disable Reselect complete without an interrupt */
+    DEFINE_PROP_BOOL("quiet-resel", MESHState, quiet_resel, false),
+};
+
 static void mesh_class_init(ObjectClass *klass, const void *data)
 {
+    device_class_set_props(DEVICE_CLASS(klass), mesh_properties);
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = mesh_realize;

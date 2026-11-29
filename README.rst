@@ -268,3 +268,39 @@ Known limits
   before NT; start it again.
 - Open Firmware network boot is untested.
 - The CDE and lft consoles were tested in English only.
+
+Power Macintosh 9500 and Copland
+================================
+
+``-M pm9500`` is the same board as a Power Macintosh 9500: no 53C825As or
+54M30, six free PCI slots (A1-A3 on ``bandit@f2000000`` and B1-B3 on
+``bandit@f4000000``, IDSEL 13-15), the internal MESH bus as ``scsi.1`` and
+the external 53C94 as ``scsi.0``. It boots the 7200/7500/8500/9500 ROM
+(checksum ``9630C68B``). Put a Mac OS video card in a slot:
+
+.. code-block:: shell
+
+  ./qemu-system-ppc -M pm9500,nvram=nvram-9500.bin -m 64 -bios 9500.rom \
+    -device ati-rage128-pro,bus=bandit@f2000000,addr=0xd,device-id=0x5046,romfile=ati_rage128pro_136_agp.rom \
+    -drive if=none,id=hd,file=disk.img,format=raw \
+    -device scsi-hd,drive=hd,bus=scsi.0,scsi-id=0
+
+System 7.5.3 installs and runs. The machine also boots the Mac OS 8
+"Copland" developer release D11E4 into its microkernel, I/O system and
+file system; it does not reach the Finder yet. For Copland:
+
+- Keep the guest clock in 1996 (``-rtc base=1996-08-01``) for the install
+  and every boot, with a later date at each boot than at the install.
+  Copland rejects files dated 2026.
+- Initialize the disk with the DR1 Drive Setup that comes with D11E4 (it
+  creates the ``Apple_MacOSPrep`` loader partition), install System 7.5.3,
+  then run D11E4's "Install Mac OS". The DR1 Drive Setup hangs on
+  ``pm9500``; run the install on ``-M ans700,onboard-video=off,rtc-epoch=mac``.
+- The installer's NVRAM Fixer adds a Caps Lock check to Open Firmware's
+  boot command. Set ``input-device`` to ``kbd`` in NVRAM; with ``ttya``
+  the Mac OS Loader thinks Option is held and stops in the debugger.
+- Hold Caps Lock for about 25 seconds from power-on
+  (``sendkey caps_lock 25000`` in the monitor).
+- The debug build traps into its low-level debugger on every assertion and
+  waits for a host on the modem port. ``pm9500`` logs each such trap's
+  message under ``-d guest_errors`` and carries on.

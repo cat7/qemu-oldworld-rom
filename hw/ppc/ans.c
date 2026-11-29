@@ -63,6 +63,19 @@
 #define TYPE_ANS700_MACHINE MACHINE_TYPE_NAME("ans700")
 OBJECT_DECLARE_SIMPLE_TYPE(ANSMachineState, ANS700_MACHINE)
 
+/*
+ * Power Macintosh 9500 ("TNT", "Tsunami"): the Network Server's board
+ * with the Macintosh left in -- no 53C825As or 54M30, all six PCI slots
+ * free, booting the TNT ROM ($77D.28F2). It runs System 7.5.2 to
+ * Mac OS 9.1 and the Mac OS 8 "Copland" developer releases.
+ */
+#define TYPE_PM9500_MACHINE MACHINE_TYPE_NAME("pm9500")
+
+static bool is_pm9500(ANSMachineState *ams)
+{
+    return object_dynamic_cast(OBJECT(ams), TYPE_PM9500_MACHINE) != NULL;
+}
+
 struct ANSMachineState {
     MachineState parent_obj;
 
@@ -95,6 +108,23 @@ static const struct {
     { 2, 14, 7 },   /* slot 4 */
     { 2, 15, 8 },   /* slot 5 */
     { 2, 16, 9 },   /* slot 6 */
+};
+
+/*
+ * The 9500's slots: A1-A3 on Bandit 1 at IDSEL 13-15 and B1-B3 on
+ * Bandit 2 at IDSEL 13-15, on Grand Central EXT3-5 and EXT7-9.
+ */
+static const struct {
+    int bandit;
+    int slot;
+    int ext;
+} pm9500_pci_irq_map[] = {
+    { 1, 13, 3 },   /* A1 */
+    { 1, 14, 4 },   /* A2 */
+    { 1, 15, 5 },   /* A3 */
+    { 2, 13, 7 },   /* B1 */
+    { 2, 14, 8 },   /* B2 */
+    { 2, 15, 9 },   /* B3 */
 };
 
 static void ans_cpu_reset(void *opaque)
@@ -145,8 +175,12 @@ static void ans_init(MachineState *machine)
     char *filename;
     int size, i;
 
+    bool pm9500 = is_pm9500(ams);
+
     if (!machine->firmware) {
-        error_report("ans700 needs the Network Server ROM: -bios <file>");
+        error_report(pm9500 ?
+                     "pm9500 needs the 7200/7500/8500/9500 ROM: -bios <file>" :
+                     "ans700 needs the Network Server ROM: -bios <file>");
         exit(1);
     }
     /* Mac OS times VIA Timer 2 one-shots to calibrate its delay loops */
@@ -161,6 +195,12 @@ static void ans_init(MachineState *machine)
     ams->cpu = POWERPC_CPU(object_new(machine->cpu_type));
     /* the NT firmware runs the 604 in its munged little-endian mode */
     object_property_set_bool(OBJECT(ams->cpu), "le-munge", true,
+                             &error_abort);
+    /* Copland's queues stwcx. to another address than they lwarx */
+    object_property_set_bool(OBJECT(ams->cpu), "stcx-any-ea", pm9500,
+                             &error_abort);
+    /* nothing answers the debug build's nub: log asserts and go on */
+    object_property_set_bool(OBJECT(ams->cpu), "skip-debug-traps", pm9500,
                              &error_abort);
     qdev_realize_and_unref(DEVICE(ams->cpu), NULL, &error_fatal);
     cpu_ppc_tb_init(&ams->cpu->env, ANS_TBFREQ);
@@ -230,6 +270,14 @@ static void ans_init(MachineState *machine)
         }
         qdev_prop_set_chr(dev, "lcd", chr);
     }
+    if (pm9500) {
+        /* Copland dispatches every Events bit it reads */
+        dev = DEVICE(object_resolve_path_component(gc, "pic"));
+        qdev_prop_set_bit(dev, "events-masked", true);
+        qdev_prop_set_bit(dev, "edge-triggered", true);
+        /* the internal fast SCSI bus the Network Server leaves out */
+        qdev_prop_set_bit(DEVICE(gc), "has-mesh", true);
+    }
     pci_realize_and_unref(PCI_DEVICE(gc), bus1, &error_fatal);
     memory_region_add_subregion_overlap(&bandit1->pci_mmio, ANS_GC_BASE,
                                         &macio->bar, 1);
@@ -239,19 +287,28 @@ static void ans_init(MachineState *machine)
     pic_dev = DEVICE(object_resolve_path_component(gc, "pic"));
     sysbus_connect_irq(SYS_BUS_DEVICE(pic_dev), 0,
                        qdev_get_gpio_in(DEVICE(ams->cpu), PPC6xx_INPUT_INT));
-    for (i = 0; i < ARRAY_SIZE(ans_pci_irq_map); i++) {
-        qdev_connect_gpio_out(ans_pci_irq_map[i].bandit == 1 ? b1 : b2,
-                              ans_pci_irq_map[i].slot,
-                              qdev_get_gpio_in(pic_dev,
-                                    GC_EXT_IRQ(ans_pci_irq_map[i].ext)));
-    }
+    if (pm9500) {
+        for (i = 0; i < ARRAY_SIZE(pm9500_pci_irq_map); i++) {
+            qdev_connect_gpio_out(pm9500_pci_irq_map[i].bandit == 1 ? b1 : b2,
+                                  pm9500_pci_irq_map[i].slot,
+                                  qdev_get_gpio_in(pic_dev,
+                                    GC_EXT_IRQ(pm9500_pci_irq_map[i].ext)));
+        }
+    } else {
+        for (i = 0; i < ARRAY_SIZE(ans_pci_irq_map); i++) {
+            qdev_connect_gpio_out(ans_pci_irq_map[i].bandit == 1 ? b1 : b2,
+                                  ans_pci_irq_map[i].slot,
+                                  qdev_get_gpio_in(pic_dev,
+                                        GC_EXT_IRQ(ans_pci_irq_map[i].ext)));
+        }
 
-    /* built-in PCI devices on Bandit 1 */
-    if (ams->onboard_video) {
-        pci_create_simple(bus1, PCI_DEVFN(15, 0), "cirrus-54m30");
+        /* built-in PCI devices on Bandit 1 */
+        if (ams->onboard_video) {
+            pci_create_simple(bus1, PCI_DEVFN(15, 0), "cirrus-54m30");
+        }
+        pci_create_simple(bus1, PCI_DEVFN(17, 0), "lsi53c825a");
+        pci_create_simple(bus1, PCI_DEVFN(18, 0), "lsi53c825a");
     }
-    pci_create_simple(bus1, PCI_DEVFN(17, 0), "lsi53c825a");
-    pci_create_simple(bus1, PCI_DEVFN(18, 0), "lsi53c825a");
 
     /* ADB keyboard and mouse on Cuda */
     dev = DEVICE(object_resolve_path_component(gc, "cuda"));
@@ -458,9 +515,37 @@ static const TypeInfo ans_machine_info = {
     .class_init    = ans_machine_class_init,
 };
 
+static void pm9500_machine_class_init(ObjectClass *oc, const void *data)
+{
+    MachineClass *mc = MACHINE_CLASS(oc);
+    static GlobalProperty compat[] = {
+        /* an idle mouse does not answer, even right after a reset */
+        { "adb-mouse", "report-reset-state", "off" },
+    };
+
+    compat_props_add(mc->compat_props, compat, G_N_ELEMENTS(compat));
+    mc->desc = "Power Macintosh 9500";
+    mc->default_ram_id = "pm9500.ram";
+    mc->default_display = "std";
+}
+
+static void pm9500_instance_init(Object *obj)
+{
+    /* Mac OS counts the clock from 1904 */
+    ANS700_MACHINE(obj)->rtc_mac_epoch = true;
+}
+
+static const TypeInfo pm9500_machine_info = {
+    .name          = TYPE_PM9500_MACHINE,
+    .parent        = TYPE_ANS700_MACHINE,
+    .instance_init = pm9500_instance_init,
+    .class_init    = pm9500_machine_class_init,
+};
+
 static void ans_machine_register_types(void)
 {
     type_register_static(&ans_machine_info);
+    type_register_static(&pm9500_machine_info);
 }
 
 type_init(ans_machine_register_types)

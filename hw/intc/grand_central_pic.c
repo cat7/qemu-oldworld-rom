@@ -20,6 +20,7 @@
 #include "qemu/module.h"
 #include "hw/core/irq.h"
 #include "hw/intc/grand_central_pic.h"
+#include "hw/core/qdev-properties.h"
 #include "migration/vmstate.h"
 #include "trace.h"
 
@@ -37,6 +38,15 @@ static void gc_pic_update(GrandCentralPICState *s)
 
     if (s->mode1) {
         line = (s->latch & s->mask) != 0;
+    } else if (s->edge_triggered) {
+        /*
+         * Only a latched rising edge interrupts the CPU. Copland's
+         * dispatcher acknowledges the event and leaves the device to a
+         * deferred handler; a held level re-interrupting it would starve
+         * that handler for ever (Cuda's VIA SR interrupt does exactly
+         * that). DingusPPC signals on events & mask likewise.
+         */
+        line = (s->events & s->mask) != 0;
     } else {
         line = ((s->events | s->levels) & s->mask) != 0;
     }
@@ -75,6 +85,14 @@ static uint64_t gc_pic_read(void *opaque, hwaddr addr, unsigned size)
     switch (addr & 0xc) {
     case GC_EVENTS:
         val = s->events;
+        if (s->events_masked) {
+            /*
+             * Copland's interrupt dispatcher calls the handler for every
+             * Events bit it reads; a latched but disabled source lands
+             * in Null_Interrupt_Handler. DingusPPC returns events & mask.
+             */
+            val &= s->mask;
+        }
         break;
     case GC_MASK:
         val = s->mask;
@@ -168,10 +186,18 @@ static const VMStateDescription vmstate_gc_pic = {
     }
 };
 
+static const Property gc_pic_properties[] = {
+    DEFINE_PROP_BOOL("events-masked", GrandCentralPICState, events_masked,
+                     false),
+    DEFINE_PROP_BOOL("edge-triggered", GrandCentralPICState, edge_triggered,
+                     false),
+};
+
 static void gc_pic_class_init(ObjectClass *oc, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(oc);
 
+    device_class_set_props(dc, gc_pic_properties);
     device_class_set_legacy_reset(dc, gc_pic_reset);
     dc->vmsd = &vmstate_gc_pic;
     set_bit(DEVICE_CATEGORY_BRIDGE, dc->categories);

@@ -43,6 +43,7 @@ struct MouseState {
     int buttons_state, last_buttons_state;
     int dx, dy, dz;
     bool polled_once;
+    bool report_reset_state;
     /*
      * Multiplier applied to incoming host motion deltas. Host input
      * arrives in host pixels (~100 per inch of physical mouse travel)
@@ -498,7 +499,12 @@ static void adb_mouse_reset(DeviceState *dev)
     d->devaddr = ADB_DEVID_MOUSE;
     s->last_buttons_state = s->buttons_state = 0;
     s->dx = s->dy = s->dz = 0;
-    s->polled_once = false;
+    /*
+     * Without report-reset-state the mouse stays silent until it has
+     * something to say. Copland resets ADB before its ADB family is
+     * listening; an idle report then lands in a NULL Cuda event handler.
+     */
+    s->polled_once = !s->report_reset_state;
 }
 
 static const VMStateDescription vmstate_adb_mouse = {
@@ -539,6 +545,9 @@ static const Property adb_mouse_properties[] = {
     DEFINE_PROP_BOOL("extended-protocol", MouseState, extended_protocol, false),
     DEFINE_PROP_UINT8("default-handler", MouseState, default_handler, 1),
     DEFINE_PROP_UINT8("motion-scale", MouseState, motion_scale, 1),
+    /* answer the first poll after a reset even when idle */
+    DEFINE_PROP_BOOL("report-reset-state", MouseState, report_reset_state,
+                     true),
 };
 
 static void adb_mouse_class_init(ObjectClass *oc, const void *data)

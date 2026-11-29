@@ -27,6 +27,7 @@
 #include "qapi/error.h"
 #include "qemu/module.h"
 #include "hw/misc/macio/cuda.h"
+#include "hw/core/irq.h"
 #include "hw/pci/pci.h"
 #include "net/net.h"
 #include "hw/ppc/mac_dbdma.h"
@@ -643,6 +644,19 @@ static void gc_esp_dma_flush(DBDMA_io *io)
     gc_esp_dma_end(gs);
 }
 
+/*
+ * The 53C94's DRQ is wired to the device-status line s5 of its DBDMA
+ * channel. The ROM's SCSI Manager moves the bytes of an old-API
+ * (SCSISelect/SCSICmd) command itself, polling ChannelStatus bit 5 to
+ * learn when the chip wants the CDB, then writing it into the FIFO.
+ */
+static void gc_esp_drq(void *opaque, int n, int level)
+{
+    MacIOState *s = MACIO(opaque);
+
+    DBDMA_set_devstat(&s->dbdma, 0, level ? 0x20 : 0);
+}
+
 static void macio_grandcentral_realize(PCIDevice *d, Error **errp)
 {
     MacIOState *s = MACIO(d);
@@ -700,11 +714,33 @@ static void macio_grandcentral_realize(PCIDevice *d, Error **errp)
     memory_region_add_subregion(&s->bar, 0x10000,
                                 sysbus_mmio_get_region(sbd, 0));
     sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(pic_dev, GC_SCSI_IRQ));
+    sysbus_connect_irq(sbd, 1, qemu_allocate_irq(gc_esp_drq, gs, 0));
     gs->esp_dma_bh = qemu_bh_new_guarded(gc_esp_dma_bh, gs,
                                          &DEVICE(gs)->mem_reentrancy_guard);
     DBDMA_register_channel(&s->dbdma, 0,
                            qdev_get_gpio_in(pic_dev, GC_SCSI_DMA_IRQ),
                            gc_esp_dma_rw, gc_esp_dma_flush, gs);
+
+    if (gs->has_mesh) {
+        /* the 9500's internal bus: MESH at +0x18000, DBDMA channel 10 */
+        qdev_prop_set_uint8(DEVICE(&gs->mesh), "chip-id", 0xe2);
+        qdev_prop_set_uint8(DEVICE(&gs->mesh), "dma-channel",
+                            GC_MESH_DMA_CHANNEL);
+        qdev_prop_set_bit(DEVICE(&gs->mesh), "quiet-resel", true);
+        if (!qdev_realize(DEVICE(&gs->mesh), BUS(&s->macio_bus), errp)) {
+            return;
+        }
+        sbd = SYS_BUS_DEVICE(&gs->mesh);
+        memory_region_add_subregion(&s->bar, 0x18000,
+                                    sysbus_mmio_get_region(sbd, 0));
+        sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(pic_dev, GC_MESH_IRQ));
+        sysbus_connect_irq(sbd, 1, qdev_get_gpio_in(pic_dev,
+                                                    GC_MESH_DMA_IRQ));
+        mesh_register_dma(&gs->mesh, &s->dbdma);
+    } else {
+        /* the Network Server board has no internal MESH */
+        object_unparent(OBJECT(&gs->mesh));
+    }
 
     if (!qdev_realize(DEVICE(&gs->mace), BUS(&s->macio_bus), errp)) {
         return;
@@ -756,6 +792,7 @@ static void macio_grandcentral_init(Object *obj)
     object_initialize_child(obj, "pic", &gs->pic, TYPE_GRAND_CENTRAL_PIC);
     object_initialize_child(obj, "cuda", &s->cuda, TYPE_CUDA);
     object_initialize_child(obj, "esp", &gs->esp, TYPE_SYSBUS_ESP);
+    object_initialize_child(obj, "mesh", &gs->mesh, TYPE_MESH);
     object_initialize_child(obj, "mace", &gs->mace, TYPE_MACE);
     object_initialize_child(obj, "awacs", &gs->awacs, TYPE_AWACS);
     object_initialize_child(obj, "swim", &gs->swim, TYPE_SWIM3);
@@ -772,6 +809,10 @@ static const VMStateDescription vmstate_macio_grandcentral = {
     }
 };
 
+static const Property macio_grandcentral_properties[] = {
+    DEFINE_PROP_BOOL("has-mesh", GrandCentralMacIOState, has_mesh, false),
+};
+
 static void macio_grandcentral_class_init(ObjectClass *oc, const void *data)
 {
     PCIDeviceClass *pdc = PCI_DEVICE_CLASS(oc);
@@ -780,6 +821,7 @@ static void macio_grandcentral_class_init(ObjectClass *oc, const void *data)
     pdc->realize = macio_grandcentral_realize;
     pdc->device_id = PCI_DEVICE_ID_APPLE_GRAND_CENTRAL;
     dc->vmsd = &vmstate_macio_grandcentral;
+    device_class_set_props(dc, macio_grandcentral_properties);
 }
 
 static const VMStateDescription vmstate_macio_newworld = {

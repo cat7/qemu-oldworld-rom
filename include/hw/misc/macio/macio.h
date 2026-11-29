@@ -182,6 +182,9 @@ struct NewWorldMacIOState {
 #define GC_ENET_TX_DMA_IRQ  0x02
 #define GC_ENET_RX_DMA_IRQ  0x03
 #define GC_SCSI_IRQ         0x0c
+#define GC_MESH_IRQ         0x0d
+#define GC_MESH_DMA_IRQ     0x0a
+#define GC_MESH_DMA_CHANNEL 10
 #define GC_MACE_IRQ         0x0e
 #define GC_ESCCA_IRQ        0x0f
 #define GC_ESCCB_IRQ        0x10
@@ -200,6 +203,8 @@ struct GrandCentralMacIOState {
 
     GrandCentralPICState pic;
     SysBusESPState esp;
+    MESHState mesh;         /* internal fast SCSI; TNT only */
+    bool has_mesh;
     DBDMA_io *esp_io;
     bool esp_io_done;
     QEMUBH *esp_dma_bh;

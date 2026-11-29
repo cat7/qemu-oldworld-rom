@@ -25,6 +25,10 @@ struct GrandCentralPICState {
     uint32_t mask;
     uint32_t levels;
     uint32_t latch;
+    /* Events reads back only enabled sources (TNT/Copland) */
+    bool events_masked;
+    /* only latched events, not held levels, drive the CPU line */
+    bool edge_triggered;
     bool mode1;
 };
 

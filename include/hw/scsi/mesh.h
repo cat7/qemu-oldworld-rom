@@ -236,6 +236,9 @@ struct MESHState {
      * command list that waits and branches on them.
      */
     void *dbdma;
+    uint8_t chip_id;
+    uint8_t dma_channel;
+    bool quiet_resel;
 };
 
 /* Called by macio once its DBDMA controller is realized */
