@@ -308,3 +308,48 @@ System 7.5.3 installs and runs. The machine also boots the Mac OS 8
 - The debug build traps into its low-level debugger on every assertion and
   waits for a host on the modem port. ``pm9500`` logs each such trap's
   message under ``-d guest_errors`` and carries on.
+
+Installing Copland
+------------------
+
+You need the 9500 ROM, a System 7.5.3 CD image, the D11E4 release (its
+folder holds "Install Mac OS" and the DR1 Drive Setup) and the Mach64 GT
+FCode ROM.
+
+1. Make a blank disk (``qemu-img create -f raw copland.img 1G``) and boot
+   the 7.5.3 CD with it attached, on ``ans700`` with a 1996 clock::
+
+     ./qemu-system-ppc -M ans700,onboard-video=off,rtc-epoch=mac,nvram=nvram-9500.bin \
+       -m 64 -bios 9500.rom -rtc base=1996-08-01 \
+       -device ati-rage128-pro,bus=bandit@f2000000,addr=0xd,device-id=0x5046,romfile=ati_rage128pro_136_agp.rom \
+       -drive if=none,id=cd,file=7.5.3.iso,format=raw,media=cdrom \
+       -device scsi-cd,drive=cd,bus=scsi.0,scsi-id=3 \
+       -drive if=none,id=hd,file=copland.img,format=raw \
+       -device scsi-hd,drive=hd,bus=scsi.0,scsi-id=0
+
+   Also attach a second disk (an HFS image) holding the D11E4 folder, at
+   SCSI ID 1.
+2. Initialize ``copland.img`` with the DR1 Drive Setup from the D11E4
+   folder, not the one on the CD.
+3. Install System 7.5.3 onto it from the CD.
+4. Run D11E4's "Install Mac OS" onto the same disk. Its NVRAM Fixer
+   writes the Caps Lock check into ``boot-command``. Shut down from the
+   Finder.
+5. Set ``input-device`` to ``kbd`` in ``nvram-9500.bin``.
+6. Boot Copland on ``pm9500`` with only ``copland.img``, a later 1996 date
+   and the Mach64 GT card, and hold Caps Lock (in the monitor:
+   ``sendkey caps_lock 25000``) right after starting::
+
+     ./qemu-system-ppc -M pm9500,nvram=nvram-9500.bin -m 64 -bios 9500.rom \
+       -rtc base=1996-10-05T12:00:00 \
+       -device ati-mach64-gt,bus=bandit@f2000000,addr=0xd,device-id=0x4754,romfile=ati_mach_gt.rom \
+       -drive if=none,id=hd,file=copland.img,format=raw \
+       -device scsi-hd,drive=hd,bus=scsi.0,scsi-id=0
+
+   The Finder appears after three to four minutes. Without Caps Lock the
+   same disk starts System 7.5.3.
+
+Always shut Copland down from the Finder: after a hard stop the boot volume
+needs repairs Copland can't make, so keep a copy of the disk from right
+after step 4. Don't keep the Chooser and AppleTalk Setup open together;
+one of them stops responding (a Copland bug).
