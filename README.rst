@@ -301,8 +301,7 @@ System 7.5.3 installs and runs. The machine also boots the Mac OS 8
   then run D11E4's "Install Mac OS". The DR1 Drive Setup hangs on
   ``pm9500``; run the install on ``-M ans700,onboard-video=off,rtc-epoch=mac``.
 - The installer's NVRAM Fixer adds a Caps Lock check to Open Firmware's
-  boot command. Set ``input-device`` to ``kbd`` in NVRAM; with ``ttya``
-  the Mac OS Loader thinks Option is held and stops in the debugger.
+  boot command, so keep booting with the NVRAM file the install wrote.
 - Hold Caps Lock for about 25 seconds from power-on
   (``sendkey caps_lock 25000`` in the monitor).
 - The debug build traps into its low-level debugger on every assertion and
@@ -333,10 +332,9 @@ FCode ROM.
    folder, not the one on the CD.
 3. Install System 7.5.3 onto it from the CD.
 4. Run D11E4's "Install Mac OS" onto the same disk. Its NVRAM Fixer
-   writes the Caps Lock check into ``boot-command``. Shut down from the
-   Finder.
-5. Set ``input-device`` to ``kbd`` in ``nvram-9500.bin``.
-6. Boot Copland on ``pm9500`` with only ``copland.img``, a later 1996 date
+   writes the Caps Lock check into ``boot-command`` of
+   ``nvram-9500.bin``; keep using that file. Shut down from the Finder.
+5. Boot Copland on ``pm9500`` with only ``copland.img``, a later 1996 date
    and the Mach64 GT card, and hold Caps Lock (in the monitor:
    ``sendkey caps_lock 25000``) right after starting::
 
