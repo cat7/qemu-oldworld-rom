@@ -86,9 +86,11 @@ ROM's id: ``0x5046`` for ``ati_rage128pro_136_agp.rom``:
 
 System 7.5.3 installs and runs.
 
-- **Disks and CDs.** Every ``scsi-hd`` reports itself as a Seagate ST225N,
-  which Drive Setup initializes, and every ``scsi-cd`` as an Apple CD-ROM
-  drive (MATSHITA CD-ROM CR-8005), which Mac OS's CD driver requires.
+- **Disks and CDs.** Every ``scsi-hd`` reports itself as an Apple-shipped
+  Quantum Fireball (QUANTUM FIREBALL_TM2110S, with Apple's vendor mode
+  pages), which every Drive Setup initializes, and every ``scsi-cd`` as an
+  Apple CD-ROM drive (MATSHITA CD-ROM CR-8005), which Mac OS's CD driver
+  requires.
 - **CPU speed.** Mac OS times its delay loops in a short VIA Timer 2 window;
   the calibration governor paces the CPU inside that window, so no
   ``-icount`` is needed.
@@ -107,10 +109,13 @@ Finder. For Copland:
   and every boot, with a later date at each boot than at the install.
   Copland rejects files dated 2026.
 - Initialize the disk with the DR1 Drive Setup that comes with D11E4 (it
-  creates the ``Apple_MacOSPrep`` loader partition), install System 7.5.3,
-  then run D11E4's "Install Mac OS".
+  creates the ``Apple_MacOSPrep`` loader partition), install System 7.5.3
+  on it, then run D11E4's "Install Mac OS"; the installer needs 7.5.3 on
+  the target disk.
 - The installer's NVRAM Fixer adds a Caps Lock check to Open Firmware's
   boot command, so keep booting with the NVRAM file the install wrote.
+  The check boots the first disk with an ``Apple_MacOSPrep`` partition it
+  finds, probing SCSI IDs 6 down to 0: attach no other disk with one.
 - Hold Caps Lock for about 25 seconds from power-on
   (``sendkey caps_lock 25000`` in the monitor).
 - The debug build traps into its low-level debugger on every assertion and
@@ -120,49 +125,54 @@ Finder. For Copland:
 Installing Copland
 ------------------
 
-You need the 9500 ROM, a System 7.5.3 CD image, the D11E4 release (its
-folder holds "Install Mac OS" and the DR1 Drive Setup), the Mach64 GT
-FCode ROM and the ROM of a Rage 128 Pro for the System 7.5.3 steps.
+You need the 9500 ROM, the Mac OS 8.0 and System 7.5.3 CD images, the
+D11E4 release (its folder holds "Install Mac OS" and the DR1 Drive Setup)
+on a disk image or other volume you can copy from, the Mach64 GT FCode ROM
+and the ROM of a Rage 128 Pro for the classic Mac OS steps. Keep the disks
+at the same SCSI IDs throughout.
 
-1. Make a blank disk (``qemu-img create -f raw copland.img 1G``). Start
-   from a writable disk with System 7.5.3 or later that holds the D11E4
-   folder (``helper.img``), with the blank disk attached and a 1996
-   clock::
+1. Make two blank disks: a system disk (``qemu-img create -f raw
+   system.img 2G``) and the Copland disk (``copland.img``, 1G). Start from
+   the Mac OS 8.0 CD with both attached and a 1996 clock::
 
      ./qemu-system-ppc -M pm9500,nvram=nvram-9500.bin -m 64 -bios 9500.rom \
        -rtc base=1996-08-01 \
        -device ati-rage128-pro,bus=bandit@f2000000,addr=0xd,device-id=0x5046,romfile=ati_rage128pro_136_agp.rom \
-       -drive if=none,id=helper,file=helper.img,format=raw \
-       -device scsi-hd,drive=helper,bus=scsi.0,scsi-id=1 \
+       -drive if=none,id=sys,file=system.img,format=raw \
+       -device scsi-hd,drive=sys,bus=scsi.0,scsi-id=0 \
        -drive if=none,id=hd,file=copland.img,format=raw \
-       -device scsi-hd,drive=hd,bus=scsi.0,scsi-id=0
+       -device scsi-hd,drive=hd,bus=scsi.0,scsi-id=1 \
+       -drive if=none,id=cd,file=8.0.iso,format=raw,media=cdrom \
+       -device scsi-cd,drive=cd,bus=scsi.0,scsi-id=3
 
-2. Initialize ``copland.img`` with the DR1 Drive Setup from the D11E4
-   folder, not the one on the CD. Don't run it while the machine is
-   started from a CD or another locked volume: it saves its window
-   position to the startup volume and hangs when it can't.
-3. Attach the 7.5.3 CD (``-drive if=none,id=cd,file=7.5.3.iso,format=raw,media=cdrom``
-   ``-device scsi-cd,drive=cd,bus=scsi.0,scsi-id=3``), start from it and
-   install System 7.5.3 onto ``copland.img``.
-4. Run D11E4's "Install Mac OS" onto the same disk. Its NVRAM Fixer
-   writes the Caps Lock check into ``boot-command`` of
-   ``nvram-9500.bin``; keep using that file. Shut down from the Finder.
-5. Boot Copland with only ``copland.img``, a later 1996 date and the
-   Mach64 GT card, and hold Caps Lock (in the monitor:
-   ``sendkey caps_lock 25000``) right after starting::
+   Initialize ``system.img`` with the CD's Drive Setup and install Mac
+   OS 8.0 onto it. Don't use the 7.5.3 CD's Drive Setup: it hangs when the
+   machine is started from a CD or another locked volume.
+2. Start from ``system.img`` and copy the D11E4 folder onto it. Initialize
+   ``copland.img`` with the DR1 Drive Setup from that folder.
+3. With the 7.5.3 CD attached instead of the 8.0 CD, install System 7.5.3
+   onto ``copland.img``, then run D11E4's "Install Mac OS" onto it. Its
+   NVRAM Fixer writes the Caps Lock check into ``boot-command`` of
+   ``nvram-9500.bin``; keep using that file. Restart when it asks, and
+   stop the machine when the screen goes black.
+4. Boot Copland with the CD removed, a later 1996 date and the Mach64 GT
+   card, and hold Caps Lock (in the monitor: ``sendkey caps_lock 25000``)
+   right after starting::
 
      ./qemu-system-ppc -M pm9500,nvram=nvram-9500.bin -m 64 -bios 9500.rom \
        -rtc base=1996-10-05T12:00:00 \
        -device ati-mach64-gt,bus=bandit@f2000000,addr=0xd,device-id=0x4754,romfile=ati_mach_gt.rom \
+       -drive if=none,id=sys,file=system.img,format=raw \
+       -device scsi-hd,drive=sys,bus=scsi.0,scsi-id=0 \
        -drive if=none,id=hd,file=copland.img,format=raw \
-       -device scsi-hd,drive=hd,bus=scsi.0,scsi-id=0
+       -device scsi-hd,drive=hd,bus=scsi.0,scsi-id=1
 
    The Finder appears after three to four minutes. Without Caps Lock the
-   same disk starts System 7.5.3.
+   machine starts classic Mac OS.
 
 Always shut Copland down from the Finder: after a hard stop the boot volume
 needs repairs Copland can't make, so keep a copy of the disk from right
-after step 4. Don't keep the Chooser and AppleTalk Setup open together;
+after step 3. Don't keep the Chooser and AppleTalk Setup open together;
 one of them stops responding (a Copland bug).
 
 Known limits
@@ -170,9 +180,8 @@ Known limits
 
 - One CPU. POST shows 195 MHz for the 200 MHz part (the ROM's own speed
   table).
-- The full Copland install on ``pm9500`` (steps 1-5) has not been run
-  end to end yet; DR1 Drive Setup initializes the disk when the machine
-  is started from a writable disk.
+- Running "Install Mac OS" a second time left no Caps Lock check in
+  ``boot-command``; keep a copy of the NVRAM file from the first install.
 - The 53C94 answers an empty SCSI id at once instead of after the
   selection time-out.
 - Open Firmware network boot is untested.

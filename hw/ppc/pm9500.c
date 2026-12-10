@@ -296,11 +296,15 @@ static void pm9500_machine_class_init(ObjectClass *oc, const void *data)
     MachineClass *mc = MACHINE_CLASS(oc);
     /*
      * Mac OS's CD driver accepts only an Apple CD-ROM drive, and Drive
-     * Setup initializes only a disk it knows.
+     * Setup initializes only a disk it knows: an Apple-shipped Quantum
+     * Fireball with Apple's firmware (vendor pages 0 and 0x30).
      */
     static GlobalProperty compat[] = {
-        { "scsi-hd", "vendor", "SEAGATE" },
-        { "scsi-hd", "product", "ST225N" },
+        { "scsi-hd", "vendor", "QUANTUM" },
+        { "scsi-hd", "product", "FIREBALL_TM2110S" },
+        { "scsi-hd", "ver", "300X" },
+        { "scsi-hd", "quirk_mode_page_apple_vendor", "on" },
+        { "scsi-hd", "quirk_mode_page_vendor_specific_apple", "on" },
         { "scsi-cd", "quirk_mode_sense_rom_use_dbd", "on" },
         { "scsi-cd", "quirk_mode_page_apple_vendor", "on" },
         { "scsi-cd", "quirk_mode_page_vendor_specific_apple", "on" },
