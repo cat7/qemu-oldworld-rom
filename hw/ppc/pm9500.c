@@ -68,6 +68,7 @@ struct PM9500MachineState {
     PowerPCCPU *cpu;
     char *nvram;
     char *copland_nvram;
+    bool debug_nub;
     uint32_t pll_cfg;
 };
 
@@ -153,9 +154,12 @@ static void pm9500_init(MachineState *machine)
     /* Copland's queues stwcx. to another address than they lwarx */
     object_property_set_bool(OBJECT(pms->cpu), "stcx-any-ea", true,
                              &error_abort);
-    /* nothing answers the debug build's nub: log asserts and go on */
-    object_property_set_bool(OBJECT(pms->cpu), "skip-debug-traps", true,
-                             &error_abort);
+    /*
+     * Unless a host debugger (Power Mac Debugger) is on the modem port,
+     * nothing answers the debug build's nub: log asserts and go on.
+     */
+    object_property_set_bool(OBJECT(pms->cpu), "skip-debug-traps",
+                             !pms->debug_nub, &error_abort);
     qdev_realize_and_unref(DEVICE(pms->cpu), NULL, &error_fatal);
     cpu_ppc_tb_init(&pms->cpu->env, PM9500_TBFREQ);
     qemu_register_reset(pm9500_cpu_reset, pms);
@@ -271,6 +275,16 @@ static void pm9500_set_copland_nvram(Object *obj, const char *value,
     pms->copland_nvram = g_strdup(value);
 }
 
+static bool pm9500_get_debug_nub(Object *obj, Error **errp)
+{
+    return PM9500_MACHINE(obj)->debug_nub;
+}
+
+static void pm9500_set_debug_nub(Object *obj, bool value, Error **errp)
+{
+    PM9500_MACHINE(obj)->debug_nub = value;
+}
+
 static void pm9500_get_uint32(Object *obj, Visitor *v, const char *name,
                               void *opaque, Error **errp)
 {
@@ -310,6 +324,13 @@ static void pm9500_instance_init(Object *obj)
                                     "Fixer: its Open Firmware partition is "
                                     "copied in when the Copland boot script "
                                     "is missing");
+    object_property_add_bool(obj, "debug-nub", pm9500_get_debug_nub,
+                             pm9500_set_debug_nub);
+    object_property_set_description(obj, "debug-nub",
+                                    "Debugger traps enter the guest's "
+                                    "debugger nub, for a host debugger on "
+                                    "the modem port (default: logged and "
+                                    "skipped)");
     object_property_add(obj, "pll-cfg", "uint32", pm9500_get_uint32,
                         pm9500_set_pll_cfg, NULL, &pms->pll_cfg);
     object_property_set_description(obj, "pll-cfg",
