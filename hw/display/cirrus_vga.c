@@ -201,34 +201,6 @@ static uint8_t rop_to_index[256];
 static void cirrus_bitblt_reset(CirrusVGAState *s);
 static void cirrus_update_memory_access(CirrusVGAState *s);
 
-/* SR17[6:2]: BLT registers in the last 256 bytes of the linear space */
-static bool cirrus_linear_mmio(CirrusVGAState *s)
-{
-    if (s->is_54m30 && !(s->vga.sr[0x07] & 0xf0)) {
-        /* SR17[6] is ignored unless SR7[7:4] enables linear addressing */
-        return false;
-    }
-    return (s->vga.sr[0x17] & 0x44) == 0x44;
-}
-
-/* SR17[2] without the linear placement: BLT registers at 0xb8000 */
-static bool cirrus_window_mmio(CirrusVGAState *s, hwaddr addr)
-{
-    if (s->is_54m30) {
-        /* address bits 14:8 are don't care */
-        return addr >= 0x18000 && (s->vga.sr[0x17] & 0x04) &&
-               !cirrus_linear_mmio(s);
-    }
-    return addr >= 0x18000 && addr < 0x18100 &&
-           (s->vga.sr[0x17] & 0x44) == 0x04;
-}
-
-/* ... and that space is the display memory window */
-static bool cirrus_linear_mmio_in_vram(CirrusVGAState *s)
-{
-    return cirrus_linear_mmio(s) && !s->is_54m30;
-}
-
 /***************************************
  *
  *  raster operations
@@ -822,23 +794,9 @@ static int cirrus_do_copy(CirrusVGAState *s, int dst, int src, int w, int h)
     return 1;
 }
 
-/* BLACKNESS, WHITENESS, NOP and NOTDST never read the source */
-static bool cirrus_rop_reads_src(uint8_t rop)
-{
-    switch (rop) {
-    case CIRRUS_ROP_0:
-    case CIRRUS_ROP_1:
-    case CIRRUS_ROP_NOP:
-    case CIRRUS_ROP_NOTDST:
-        return false;
-    default:
-        return true;
-    }
-}
-
 static int cirrus_bitblt_videotovideo_copy(CirrusVGAState * s)
 {
-    if (blit_is_unsafe(s, !cirrus_rop_reads_src(s->vga.gr[0x32])))
+    if (blit_is_unsafe(s, false))
         return 0;
 
     return cirrus_do_copy(s, s->cirrus_blt_dstaddr - s->vga.params.start_addr,
@@ -1128,19 +1086,6 @@ static void cirrus_write_bitblt(CirrusVGAState * s, unsigned reg_value)
     old_value = s->vga.gr[0x31];
     s->vga.gr[0x31] = reg_value;
 
-    if (s->is_54m30 && (reg_value & CIRRUS_BLT_RESET)) {
-        /* reset abandons the BLT and holds the engine; no start */
-        cirrus_bitblt_reset(s);
-        s->vga.gr[0x31] = reg_value & ~(CIRRUS_BLT_START | CIRRUS_BLT_BUSY);
-        return;
-    }
-    if (s->is_54m30) {
-        /* the engine is idle after reset; releasing it may start a BLT */
-        if (reg_value & CIRRUS_BLT_START) {
-            cirrus_bitblt_start(s);
-        }
-        return;
-    }
     if (((old_value & CIRRUS_BLT_RESET) != 0) &&
         ((reg_value & CIRRUS_BLT_RESET) == 0)) {
         cirrus_bitblt_reset(s);
@@ -2087,12 +2032,12 @@ static uint64_t cirrus_vga_mem_read(void *opaque,
             val = *(s->vga.vram_ptr + bank_offset);
         } else
             val = 0xff;
-    } else if (cirrus_window_mmio(s, addr)) {
-        /* memory-mapped I/O */
-        val = cirrus_mmio_blt_read(s, addr & 0xff);
     } else if (addr >= 0x18000 && addr < 0x18100) {
-        /* memory-mapped I/O disabled */
+        /* memory-mapped I/O */
         val = 0xff;
+        if ((s->vga.sr[0x17] & 0x44) == 0x04) {
+            val = cirrus_mmio_blt_read(s, addr & 0xff);
+        }
     } else {
         val = 0xff;
         qemu_log_mask(LOG_GUEST_ERROR,
@@ -2153,11 +2098,11 @@ static void cirrus_vga_mem_write(void *opaque,
                 }
             }
         }
-    } else if (cirrus_window_mmio(s, addr)) {
-        /* memory-mapped I/O */
-        cirrus_mmio_blt_write(s, addr & 0xff, mem_value);
     } else if (addr >= 0x18000 && addr < 0x18100) {
-        /* memory-mapped I/O disabled */
+        /* memory-mapped I/O */
+        if ((s->vga.sr[0x17] & 0x44) == 0x04) {
+            cirrus_mmio_blt_write(s, addr & 0xff, mem_value);
+        }
     } else {
         qemu_log_mask(LOG_GUEST_ERROR,
                       "cirrus: mem_writeb 0x" HWADDR_FMT_plx " "
@@ -2380,7 +2325,7 @@ static uint64_t cirrus_linear_read(void *opaque, hwaddr addr,
 
     addr &= s->cirrus_addr_mask;
 
-    if (cirrus_linear_mmio_in_vram(s) &&
+    if (((s->vga.sr[0x17] & 0x44) == 0x44) &&
         ((addr & s->linear_mmio_mask) == s->linear_mmio_mask)) {
         /* memory-mapped I/O */
         ret = cirrus_mmio_blt_read(s, addr & 0xff);
@@ -2409,7 +2354,7 @@ static void cirrus_linear_write(void *opaque, hwaddr addr,
 
     addr &= s->cirrus_addr_mask;
 
-    if (cirrus_linear_mmio_in_vram(s) &&
+    if (((s->vga.sr[0x17] & 0x44) == 0x44) &&
         ((addr & s->linear_mmio_mask) ==  s->linear_mmio_mask)) {
         /* memory-mapped I/O */
         cirrus_mmio_blt_write(s, addr & 0xff, val);
@@ -2527,11 +2472,7 @@ static void cirrus_update_memory_access(CirrusVGAState *s)
     unsigned mode;
 
     memory_region_transaction_begin();
-    if (s->is_54m30) {
-        memory_region_set_enabled(&s->cirrus_top_mmio_io,
-                                  cirrus_linear_mmio(s));
-    }
-    if (cirrus_linear_mmio_in_vram(s)) {
+    if ((s->vga.sr[0x17] & 0x44) == 0x44) {
         goto generic_io;
     } else if (s->cirrus_srcptr != s->cirrus_srcptr_end) {
         goto generic_io;
@@ -2775,28 +2716,6 @@ static const MemoryRegionOps cirrus_mmio_io_ops = {
     },
 };
 
-static uint64_t cirrus_top_mmio_read(void *opaque, hwaddr addr,
-                                     unsigned size)
-{
-    return cirrus_mmio_blt_read(opaque, addr);
-}
-
-static void cirrus_top_mmio_write(void *opaque, hwaddr addr,
-                                  uint64_t val, unsigned size)
-{
-    cirrus_mmio_blt_write(opaque, addr, val);
-}
-
-static const MemoryRegionOps cirrus_top_mmio_io_ops = {
-    .read = cirrus_top_mmio_read,
-    .write = cirrus_top_mmio_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .impl = {
-        .min_access_size = 1,
-        .max_access_size = 1,
-    },
-};
-
 /* load/save state */
 
 static int cirrus_post_load(void *opaque, int version_id)
@@ -2886,11 +2805,6 @@ static void cirrus_reset(void *opaque)
         s->vga.sr[0x0f] = 0x98;
         s->vga.sr[0x17] = 0x20;
         s->vga.sr[0x15] = 0x04; /* memory size, 3=2MB, 4=4MB */
-    } else if (s->vga.vram_size == MiB) {
-        s->vga.sr[0x1F] = 0x22;         // MemClock
-        s->vga.sr[0x0F] = CIRRUS_MEMSIZE_1M;
-        s->vga.sr[0x17] = s->bustype;
-        s->vga.sr[0x15] = 0x02; /* memory size, 2=1MB */
     } else {
         s->vga.sr[0x1F] = 0x22;         // MemClock
         s->vga.sr[0x0F] = CIRRUS_MEMSIZE_2M;
@@ -3005,7 +2919,6 @@ void cirrus_init_common(CirrusVGAState *s, Object *owner,
 
     s->real_vram_size =
         (s->device_id == CIRRUS_ID_CLGD5446) ? 4 * MiB : 2 * MiB;
-    s->real_vram_size = MIN(s->real_vram_size, s->vga.vram_size);
 
     /* XXX: s->vga.vram_size must be a power of two */
     s->cirrus_addr_mask = s->real_vram_size - 1;
@@ -3039,10 +2952,7 @@ static void pci_cirrus_vga_realize(PCIDevice *dev, Error **errp)
      * Follow real hardware, cirrus card emulated has 4 MB video memory.
      * Also accept 8 MB/16 MB for backward compatibility.
      */
-    if (device_id == CIRRUS_ID_CLGD5430 && s->vga.vram_size_mb == 4) {
-        /* the 54M30 carries 1 MB */
-        s->vga.vram_size_mb = 1;
-    } else if (s->vga.vram_size_mb != 4 && s->vga.vram_size_mb != 8 &&
+    if (s->vga.vram_size_mb != 4 && s->vga.vram_size_mb != 8 &&
         s->vga.vram_size_mb != 16) {
         error_setg(errp, "Invalid cirrus_vga ram size '%u'",
                    s->vga.vram_size_mb);
@@ -3057,36 +2967,12 @@ static void pci_cirrus_vga_realize(PCIDevice *dev, Error **errp)
     s->vga.con = qemu_graphic_console_create(DEVICE(dev), 0, s->vga.hw_ops, &s->vga);
 
     /* setup PCI */
-    if (device_id == CIRRUS_ID_CLGD5430) {
-        pci_set_long(dev->config + PCI_SUBSYSTEM_VENDOR_ID, 0);
-        memory_region_init(&s->pci_bar, OBJECT(dev), "cirrus-pci-bar0",
-                           0x1000000);
-        memory_region_add_subregion(&s->pci_bar, 0, &s->cirrus_linear_io);
-        memory_region_init_io(&s->cirrus_top_mmio_io, OBJECT(dev),
-                              &cirrus_top_mmio_io_ops, s, "cirrus-top-mmio",
-                              0x100);
-        memory_region_set_enabled(&s->cirrus_top_mmio_io, false);
-        memory_region_add_subregion_overlap(&s->pci_bar, 0x1000000 - 0x100,
-                                            &s->cirrus_top_mmio_io, 1);
-        /*
-         * The 0xa0000 window, unreachable behind Bandit, mirrored in the
-         * top 128 KB of the aperture where the NT HAL translates it.
-         */
-        memory_region_init_alias(&s->cirrus_window_mirror, OBJECT(dev),
-                                 "cirrus-window-mirror",
-                                 &s->low_mem_container, 0, 0x20000);
-        memory_region_add_subregion(&s->pci_bar, 0x1000000 - 0x20000,
-                                    &s->cirrus_window_mirror);
-        s->is_54m30 = true;
-    } else {
-        memory_region_init(&s->pci_bar, OBJECT(dev), "cirrus-pci-bar0",
-                           0x2000000);
+    memory_region_init(&s->pci_bar, OBJECT(dev), "cirrus-pci-bar0", 0x2000000);
 
-        /* XXX: add byte swapping apertures */
-        memory_region_add_subregion(&s->pci_bar, 0, &s->cirrus_linear_io);
-        memory_region_add_subregion(&s->pci_bar, 0x1000000,
-                                    &s->cirrus_linear_bitblt_io);
-    }
+    /* XXX: add byte swapping apertures */
+    memory_region_add_subregion(&s->pci_bar, 0, &s->cirrus_linear_io);
+    memory_region_add_subregion(&s->pci_bar, 0x1000000,
+                                &s->cirrus_linear_bitblt_io);
 
     /* setup memory space */
     /* memory #0 LFB */
@@ -3133,27 +3019,9 @@ static const TypeInfo cirrus_vga_info = {
     },
 };
 
-/* Cirrus 54M30: CL-GD5430 core, 1 MB, no expansion ROM */
-static void cirrus_54m30_class_init(ObjectClass *klass, const void *data)
-{
-    DeviceClass *dc = DEVICE_CLASS(klass);
-    PCIDeviceClass *k = PCI_DEVICE_CLASS(klass);
-
-    k->romfile = NULL;
-    k->device_id = CIRRUS_ID_CLGD5430;
-    dc->desc = "Cirrus 54M30";
-}
-
-static const TypeInfo cirrus_54m30_info = {
-    .name          = "cirrus-54m30",
-    .parent        = TYPE_PCI_CIRRUS_VGA,
-    .class_init    = cirrus_54m30_class_init,
-};
-
 static void cirrus_vga_register_types(void)
 {
     type_register_static(&cirrus_vga_info);
-    type_register_static(&cirrus_54m30_info);
 }
 
 type_init(cirrus_vga_register_types)

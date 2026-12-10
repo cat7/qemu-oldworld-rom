@@ -583,7 +583,7 @@ static void gc_esp_dma_read(void *opaque, uint8_t *buf, int len)
         memset(buf, 0, len);
         return;
     }
-    dma_memory_read(io->as, io->addr, buf, len,
+    dma_memory_read(&address_space_memory, io->addr, buf, len,
                     MEMTXATTRS_UNSPECIFIED);
     gc_esp_dma_advance(gs, io, len);
 }
@@ -598,7 +598,7 @@ static void gc_esp_dma_write(void *opaque, uint8_t *buf, int len)
                       "descriptor\n");
         return;
     }
-    dma_memory_write(io->as, io->addr, buf, len,
+    dma_memory_write(&address_space_memory, io->addr, buf, len,
                      MEMTXATTRS_UNSPECIFIED);
     gc_esp_dma_advance(gs, io, len);
 }
@@ -809,7 +809,7 @@ static void macio_grandcentral_realize(PCIDevice *d, Error **errp)
         return;
     }
     sbd = SYS_BUS_DEVICE(&gs->gbus);
-    memory_region_add_subregion(&s->bar, ANS_GBUS_OFFSET,
+    memory_region_add_subregion(&s->bar, GC_GBUS_OFFSET,
                                 sysbus_mmio_get_region(sbd, 0));
 }
 
@@ -827,7 +827,7 @@ static void macio_grandcentral_init(Object *obj)
     object_initialize_child(obj, "mace", &gs->mace, TYPE_MACE);
     object_initialize_child(obj, "awacs", &gs->awacs, TYPE_AWACS);
     object_initialize_child(obj, "swim", &gs->swim, TYPE_SWIM3);
-    object_initialize_child(obj, "gbus", &gs->gbus, TYPE_ANS_GBUS);
+    object_initialize_child(obj, "gbus", &gs->gbus, TYPE_GC_GBUS);
 }
 
 static const VMStateDescription vmstate_macio_grandcentral = {

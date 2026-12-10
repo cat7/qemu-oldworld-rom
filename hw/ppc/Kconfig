@@ -142,7 +142,7 @@ config MAC_OLDWORLD
     select SMBUS_EEPROM
     select FW_CFG_PPC
 
-config ANS700
+config PM9500
     bool
     default y
     depends on PPC
@@ -153,8 +153,6 @@ config ANS700
     select MACIO
     select AWACS
     select SWIM3
-    select LSI_SCSI_PCI
-    select VGA_CIRRUS
 
 config MAC_NEWWORLD
     bool

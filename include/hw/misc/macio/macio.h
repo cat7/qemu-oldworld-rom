@@ -31,7 +31,7 @@
 #include "hw/ide/ide-bus.h"
 #include "hw/intc/heathrow_pic.h"
 #include "hw/intc/grand_central_pic.h"
-#include "hw/misc/macio/ans_gbus.h"
+#include "hw/misc/macio/gc_gbus.h"
 #include "hw/net/mace.h"
 #include "hw/scsi/esp.h"
 #include "hw/misc/macio/cuda.h"
@@ -215,7 +215,7 @@ struct GrandCentralMacIOState {
     MACEState mace;
     AWACSState awacs;
     Swim3State swim;
-    ANSGBusState gbus;
+    GCGBusState gbus;
 };
 
 #endif /* MACIO_H */

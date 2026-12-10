@@ -57,7 +57,6 @@
 static const Property powerpc_cpu_properties[] = {
     DEFINE_PROP_BOOL("rtas-stopped-state", PowerPCCPU,
                       rtas_stopped_state, true),
-    DEFINE_PROP_BOOL("le-munge", PowerPCCPU, env.le_munge, false),
     DEFINE_PROP_BOOL("stcx-any-ea", PowerPCCPU, env.stcx_any_ea, false),
     DEFINE_PROP_BOOL("skip-debug-traps", PowerPCCPU, env.skip_debug_traps,
                      false),
