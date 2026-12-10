@@ -124,22 +124,26 @@ You need the 9500 ROM, a System 7.5.3 CD image, the D11E4 release (its
 folder holds "Install Mac OS" and the DR1 Drive Setup), the Mach64 GT
 FCode ROM and the ROM of a Rage 128 Pro for the System 7.5.3 steps.
 
-1. Make a blank disk (``qemu-img create -f raw copland.img 1G``) and boot
-   the 7.5.3 CD with it attached, with a 1996 clock::
+1. Make a blank disk (``qemu-img create -f raw copland.img 1G``). Start
+   from a writable disk with System 7.5.3 or later that holds the D11E4
+   folder (``helper.img``), with the blank disk attached and a 1996
+   clock::
 
      ./qemu-system-ppc -M pm9500,nvram=nvram-9500.bin -m 64 -bios 9500.rom \
        -rtc base=1996-08-01 \
        -device ati-rage128-pro,bus=bandit@f2000000,addr=0xd,device-id=0x5046,romfile=ati_rage128pro_136_agp.rom \
-       -drive if=none,id=cd,file=7.5.3.iso,format=raw,media=cdrom \
-       -device scsi-cd,drive=cd,bus=scsi.0,scsi-id=3 \
+       -drive if=none,id=helper,file=helper.img,format=raw \
+       -device scsi-hd,drive=helper,bus=scsi.0,scsi-id=1 \
        -drive if=none,id=hd,file=copland.img,format=raw \
        -device scsi-hd,drive=hd,bus=scsi.0,scsi-id=0
 
-   Also attach a second disk (an HFS image) holding the D11E4 folder, at
-   SCSI ID 1.
 2. Initialize ``copland.img`` with the DR1 Drive Setup from the D11E4
-   folder, not the one on the CD.
-3. Install System 7.5.3 onto it from the CD.
+   folder, not the one on the CD. Don't run it while the machine is
+   started from a CD or another locked volume: it saves its window
+   position to the startup volume and hangs when it can't.
+3. Attach the 7.5.3 CD (``-drive if=none,id=cd,file=7.5.3.iso,format=raw,media=cdrom``
+   ``-device scsi-cd,drive=cd,bus=scsi.0,scsi-id=3``), start from it and
+   install System 7.5.3 onto ``copland.img``.
 4. Run D11E4's "Install Mac OS" onto the same disk. Its NVRAM Fixer
    writes the Caps Lock check into ``boot-command`` of
    ``nvram-9500.bin``; keep using that file. Shut down from the Finder.
@@ -166,9 +170,9 @@ Known limits
 
 - One CPU. POST shows 195 MHz for the 200 MHz part (the ROM's own speed
   table).
-- Installing Copland on ``pm9500`` is untested. The tested install ran on
-  the Apple Network Server machine of the fork this tree comes from,
-  because the DR1 Drive Setup (install step 2) hung on ``pm9500``.
+- The full Copland install on ``pm9500`` (steps 1-5) has not been run
+  end to end yet; DR1 Drive Setup initializes the disk when the machine
+  is started from a writable disk.
 - The 53C94 answers an empty SCSI id at once instead of after the
   selection time-out.
 - Open Firmware network boot is untested.
