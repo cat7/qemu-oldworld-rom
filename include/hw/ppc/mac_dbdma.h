@@ -54,6 +54,12 @@ struct DBDMA_io {
      */
     bool device_busy;
     /*
+     * Set by a device's flush callback when the transfer it holds has
+     * moved no data and must not be reported to the guest as done: an
+     * explicit Flush then leaves the descriptor's status alone.
+     */
+    bool flush_no_writeback;
+    /*
      * Host-monotonic time this transfer was handed to the device
      * (start_output/start_input), for the dbdma_io_latency trace in
      * dbdma_end(). Diagnostics only -- guest-visible completion latency
@@ -247,6 +253,11 @@ typedef struct DBDMA_channel {
      */
     int sync_continue_count;
     /*
+     * Start the channel inside the guest's RUN write, as the hardware
+     * does, instead of from the bottom half: see DBDMA_set_run_inline().
+     */
+    bool run_inline;
+    /*
      * Set while a CONTROL write that takes the channel out of ACTIVE
      * (RUN cleared or PAUSE set) is running the device flush callback.
      * A completion delivered from inside that callback must not chain
@@ -277,6 +288,7 @@ void DBDMA_register_channel(void *dbdma, int nchan, qemu_irq irq,
                             DBDMA_rw rw, DBDMA_flush flush,
                             void *opaque);
 void DBDMA_kick(DBDMAState *dbdma);
+void DBDMA_set_run_inline(void *dbdma, int nchan);
 void DBDMA_set_devstat(void *dbdma, int nchan, uint8_t devstat);
 
 #endif

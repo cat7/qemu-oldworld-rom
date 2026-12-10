@@ -1000,6 +1000,7 @@ static void dbdma_control_write(DBDMA_channel *ch)
          * the stop and the ring restarted out of phase).
          */
         ch->stopping = !(status & ACTIVE);
+        ch->io.flush_no_writeback = false;
         ch->flush(&ch->io);
         ch->stopping = false;
     }
@@ -1034,7 +1035,7 @@ static void dbdma_control_write(DBDMA_channel *ch)
      * has advanced the command pointer, and re-writing here would stamp
      * the current status over the *next* descriptor.
      */
-    if (flush_cmd && ch->io.processing) {
+    if (flush_cmd && ch->io.processing && !ch->io.flush_no_writeback) {
         ch->current.xfer_status = cpu_to_le16(ch->regs[DBDMA_STATUS]);
         ch->current.res_count = cpu_to_le16(ch->io.len);
         dbdma_cmdptr_save(ch);
@@ -1087,8 +1088,29 @@ static void dbdma_control_write(DBDMA_channel *ch)
         }
         /* Fresh guest-triggered kick: see the comment in DBDMA_run(). */
         ch->sync_continue_count = 0;
-        DBDMA_kick(dbdma_from_ch(ch));
+        if (ch->run_inline && !ch->io.processing &&
+            (status & RUN) && !(status & PAUSE)) {
+            channel_run(ch);
+        } else {
+            DBDMA_kick(dbdma_from_ch(ch));
+        }
     }
+}
+
+/*
+ * The real channel fetches and starts its command as soon as RUN is set.
+ * Starting it from the bottom half instead only works for a guest that
+ * gives the main loop a chance in between; Power Mac Debugger's modem
+ * driver sets RUN, then PAUSE and FLUSH in a tight loop that never does,
+ * so its serial receive channel never got past the NOP at the head of
+ * each buffer. Used for channels whose commands only arm a device and
+ * return (the ESCC's), where running them in the register write is safe.
+ */
+void DBDMA_set_run_inline(void *dbdma, int nchan)
+{
+    DBDMAState *s = dbdma;
+
+    s->channels[nchan].run_inline = true;
 }
 
 static void dbdma_write(void *opaque, hwaddr addr,

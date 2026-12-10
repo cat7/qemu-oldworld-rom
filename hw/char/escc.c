@@ -332,6 +332,7 @@ static void escc_reset_chn(ESCCChannelState *s)
     s->extint = 0;
     s->e0_mode = s->led_mode = s->caps_lock_mode = s->num_lock_mode = 0;
     s->sunmouse_dx = s->sunmouse_dy = s->sunmouse_buttons = 0;
+    s->rx_dma_count = 0;
     clear_queue(s);
 }
 
@@ -810,13 +811,94 @@ static const MemoryRegionOps escc_mem_ops = {
     },
 };
 
+/*
+ * A receive descriptor the driver has armed on this channel's DBDMA
+ * channel and not yet stopped: received bytes go straight into it
+ * instead of through the one-byte receive register.
+ */
+static DBDMA_io *rx_dma_target(ESCCChannelState *s)
+{
+    DBDMA_io *io = s->rx_dma_io;
+
+    if (!s->rx_dma_waiting || !io || !io->processing || io->len <= 0) {
+        return NULL;
+    }
+    return io;
+}
+
+/*
+ * WR1 bits 7-5 set: W/REQ enabled, as a DMA request, for the receiver.
+ * Received bytes then wait in the FIFO for the DMA channel to take them.
+ */
+static bool rx_dma_requested(ESCCChannelState *s)
+{
+    return s->rx_dma_used && (s->wregs[W_INTR] & 0xe0) == 0xe0 &&
+           (s->wregs[W_RXCTRL] & RXCTRL_RXEN);
+}
+
+/* Empty the receive FIFO into the armed receive descriptor, if any */
+static void rx_dma_drain(ESCCChannelState *s)
+{
+    DBDMA_io *io = rx_dma_target(s);
+    int n;
+
+    if (!io || !s->rx_dma_count) {
+        return;
+    }
+    n = MIN(s->rx_dma_count, io->len);
+    dma_memory_write(&address_space_memory, io->addr, s->rx_dma_fifo, n,
+                     MEMTXATTRS_UNSPECIFIED);
+    io->addr += n;
+    io->len -= n;
+    s->rx_dma_count -= n;
+    memmove(s->rx_dma_fifo, s->rx_dma_fifo + n, s->rx_dma_count);
+    if (io->len == 0) {
+        /* full: the descriptor completes, the driver arms the next */
+        s->rx_dma_waiting = false;
+        s->rx_dma_io = NULL;
+        io->dma_end(io);
+    }
+}
+
+/* A byte left in the receive register joins the FIFO's head */
+static void rx_dma_take_pending(ESCCChannelState *s)
+{
+    if (!(s->rregs[R_STATUS] & STATUS_RXAV) ||
+        s->rx_dma_count >= sizeof(s->rx_dma_fifo)) {
+        return;
+    }
+    memmove(s->rx_dma_fifo + 1, s->rx_dma_fifo, s->rx_dma_count);
+    s->rx_dma_fifo[0] = s->rx;
+    s->rx_dma_count++;
+    s->rregs[R_STATUS] &= ~STATUS_RXAV;
+    clr_rxint(s);
+}
+
 static int serial_can_receive(void *opaque)
 {
     ESCCChannelState *s = opaque;
+    DBDMA_io *io = rx_dma_target(s);
     int ret;
 
-    if (((s->wregs[W_RXCTRL] & RXCTRL_RXEN) == 0) /* Rx not enabled */
-        || ((s->rregs[R_STATUS] & STATUS_RXAV) == STATUS_RXAV)) {
+    if (rx_dma_requested(s)) {
+        rx_dma_take_pending(s);
+        rx_dma_drain(s);
+        return sizeof(s->rx_dma_fifo) - s->rx_dma_count;
+    }
+    if (io && (s->wregs[W_RXCTRL] & RXCTRL_RXEN)) {
+        return io->len;
+    }
+    if ((s->wregs[W_RXCTRL] & RXCTRL_RXEN) == 0) {
+        /*
+         * A disabled receiver does not hold the line back: what arrives
+         * now is lost, as on the real chip (see serial_receive1()).
+         * Delivering it later, once a driver enables the receiver, hands
+         * that driver stale bytes it never asked for: Power Mac Debugger
+         * received Copland's boot messages that way.
+         */
+        return 1;
+    }
+    if ((s->rregs[R_STATUS] & STATUS_RXAV) == STATUS_RXAV) {
         /* char already available */
         ret = 0;
     } else {
@@ -842,6 +924,46 @@ static void serial_receive_break(ESCCChannelState *s)
 static void serial_receive1(void *opaque, const uint8_t *buf, int size)
 {
     ESCCChannelState *s = opaque;
+    DBDMA_io *io;
+
+    if (rx_dma_requested(s)) {
+        int n = MIN(size, (int)sizeof(s->rx_dma_fifo) - s->rx_dma_count);
+
+        memcpy(s->rx_dma_fifo + s->rx_dma_count, buf, n);
+        s->rx_dma_count += n;
+        rx_dma_drain(s);
+        buf += n;
+        size -= n;
+        if (size == 0) {
+            return;
+        }
+    }
+    io = rx_dma_target(s);
+    if (io) {
+        int n;
+
+        n = MIN(size, io->len);
+
+        dma_memory_write(&address_space_memory, io->addr, buf, n,
+                         MEMTXATTRS_UNSPECIFIED);
+        io->addr += n;
+        io->len -= n;
+        if (io->len == 0) {
+            /* full: the descriptor completes, the driver arms the next */
+            s->rx_dma_waiting = false;
+            s->rx_dma_io = NULL;
+            io->dma_end(io);
+        }
+        buf += n;
+        size -= n;
+        if (size == 0) {
+            return;
+        }
+    }
+    if ((s->wregs[W_RXCTRL] & RXCTRL_RXEN) == 0) {
+        trace_escc_serial_receive_byte(CHN_C(s), -1);
+        return;
+    }
     serial_receive_byte(s, buf[0]);
 }
 
@@ -874,10 +996,10 @@ static void serial_event(void *opaque, QEMUChrEvent event)
  * This does not implement real DMA-paced byte transfer (see the
  * "Tier 2" scoping this was born from): TX is completed inline in one
  * shot rather than paced against real per-byte DMA request timing, and
- * RX never delivers bytes at all since no chardev backend exists on
- * these ports by default. That's sufficient to stop the hang; genuine
- * modem/printer passthrough would need real byte-at-a-time DMA request
- * modeling, which is a separate, larger undertaking.
+ * received bytes go straight into the armed receive descriptor (see
+ * serial_receive1()), filling it and completing it when full; a Flush
+ * reports how far it got. Power Mac Debugger talks to its target this
+ * way over the modem port.
  */
 static void escc_dma_tx_rw(DBDMA_io *io)
 {
@@ -929,14 +1051,34 @@ static void escc_dma_rx_rw(DBDMA_io *io)
      */
     s->rx_dma_io = io;
     s->rx_dma_waiting = true;
+    s->rx_dma_req = io->len;
+    s->rx_dma_used = true;
+    rx_dma_take_pending(s);
+    rx_dma_drain(s);
+    /* bytes the backend held back while nothing could take them */
+    qemu_chr_fe_accept_input(&s->chr);
 }
 
 static void escc_dma_rx_flush(DBDMA_io *io)
 {
     ESCCChannelState *s = io->opaque;
 
-    s->rx_dma_waiting = false;
-    s->rx_dma_io = NULL;
+    /*
+     * With W/REQ disabled (WR1 bit 7) the SCC is asking for no DMA, and
+     * a receive descriptor that has taken no byte is reported untouched.
+     * Power Mac Debugger's modem driver relies on this: it drops W/REQ,
+     * flushes, and takes every descriptor whose status shows ACTIVE as
+     * consumed, so stamping empty ones used up its four buffers within
+     * four polls, and it then restarted the channel from a null list.
+     */
+    io->flush_no_writeback = !(s->wregs[W_INTR] & 0x80) &&
+                             io->len == s->rx_dma_req;
+    /*
+     * A Flush asks for the descriptor's residual count, which the DBDMA
+     * engine writes back itself; the transfer stays armed and goes on
+     * taking bytes. Stopping the channel ends it: the engine clears
+     * io->processing, and rx_dma_target() then no longer delivers.
+     */
 }
 
 #define ESCC_A_TX_DMA_CHANNEL 4
@@ -958,6 +1100,10 @@ void escc_register_dma(ESCCState *s, void *dbdma)
                            escc_dma_tx_rw, escc_dma_tx_flush, b);
     DBDMA_register_channel(dbdma, ESCC_B_RX_DMA_CHANNEL, b->dma_rx_irq,
                            escc_dma_rx_rw, escc_dma_rx_flush, b);
+    DBDMA_set_run_inline(dbdma, ESCC_A_TX_DMA_CHANNEL);
+    DBDMA_set_run_inline(dbdma, ESCC_A_RX_DMA_CHANNEL);
+    DBDMA_set_run_inline(dbdma, ESCC_B_TX_DMA_CHANNEL);
+    DBDMA_set_run_inline(dbdma, ESCC_B_RX_DMA_CHANNEL);
 }
 
 static const VMStateDescription vmstate_escc_chn = {

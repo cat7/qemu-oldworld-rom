@@ -63,6 +63,15 @@ typedef struct ESCCChannelState {
     qemu_irq dma_rx_irq;
     void *rx_dma_io; /* DBDMA_io *, saved to complete RX DMA on byte arrival */
     bool rx_dma_waiting;
+    int rx_dma_req; /* byte count the armed receive descriptor asked for */
+    bool rx_dma_used; /* the driver receives this channel by DMA */
+    /*
+     * Receive FIFO feeding the DMA channel. The real one holds 3 bytes
+     * and the line runs at serial speed; here the socket delivers a
+     * whole packet at once, so this is large enough to hold one.
+     */
+    uint8_t rx_dma_fifo[1024];
+    int rx_dma_count;
 
     /*
      * External/Status interrupt latch. The 8530 latches a set of RR0
