@@ -898,10 +898,39 @@ static void macio_class_init(ObjectClass *klass, const void *data)
     set_bit(DEVICE_CATEGORY_BRIDGE, dc->categories);
 }
 
+/*
+ * A device on the macio bus is named by the macio PCI device's path and
+ * its own child name ("esp", "mesh", ...). Without this every macio
+ * device had no path, so the disks of two SCSI controllers at the same
+ * id got the same migration id and QEMU aborted at start.
+ */
+static char *macio_bus_get_dev_path(DeviceState *dev)
+{
+    DeviceState *macio = qdev_get_parent_bus(dev)->parent;
+    const char *name = object_get_canonical_path_component(OBJECT(dev));
+    char *parent = qdev_get_dev_path(macio);
+    char *path;
+
+    if (!name) {
+        return parent;
+    }
+    path = parent ? g_strdup_printf("%s/%s", parent, name) : g_strdup(name);
+    g_free(parent);
+    return path;
+}
+
+static void macio_bus_class_init(ObjectClass *klass, const void *data)
+{
+    BusClass *k = BUS_CLASS(klass);
+
+    k->get_dev_path = macio_bus_get_dev_path;
+}
+
 static const TypeInfo macio_bus_info = {
     .name = TYPE_MACIO_BUS,
     .parent = TYPE_SYSTEM_BUS,
     .instance_size = sizeof(MacIOBusState),
+    .class_init = macio_bus_class_init,
 };
 
 static const TypeInfo macio_oldworld_type_info = {
