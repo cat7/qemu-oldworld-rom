@@ -114,6 +114,11 @@ Finder. For Copland:
   the target disk.
 - The installer's NVRAM Fixer adds a Caps Lock check to Open Firmware's
   boot command, so keep booting with the NVRAM file the install wrote.
+  Keep a copy of that file too, and pass it as
+  ``-M pm9500,copland-nvram=copland-nvram.bin``: whenever the boot script
+  is missing from the NVRAM (Mac OS set Open Firmware's variables back to
+  their defaults, or a second install left none), the machine copies that
+  file's Open Firmware partition in at start and at each reset.
   The check boots the first disk with an ``Apple_MacOSPrep`` partition it
   finds, probing SCSI IDs 6 down to 0: attach no other disk with one.
 - Hold Caps Lock for about 25 seconds from power-on
@@ -153,14 +158,15 @@ at the same SCSI IDs throughout.
 3. With the 7.5.3 CD attached instead of the 8.0 CD, install System 7.5.3
    onto ``copland.img``, then run D11E4's "Install Mac OS" onto it. Its
    NVRAM Fixer writes the Caps Lock check into ``boot-command`` of
-   ``nvram-9500.bin``; keep using that file. Restart when it asks, and
-   stop the machine when the screen goes black.
+   ``nvram-9500.bin``; keep using that file, and keep a copy of it as
+   ``copland-nvram.bin``. Restart when it asks, and stop the machine when
+   the screen goes black.
 4. Boot Copland with the CD removed, a later 1996 date and the Mach64 GT
    card, and hold Caps Lock (in the monitor: ``sendkey caps_lock 25000``)
    right after starting::
 
-     ./qemu-system-ppc -M pm9500,nvram=nvram-9500.bin -m 64 -bios 9500.rom \
-       -rtc base=1996-10-05T12:00:00 \
+     ./qemu-system-ppc -M pm9500,nvram=nvram-9500.bin,copland-nvram=copland-nvram.bin \
+       -m 64 -bios 9500.rom -rtc base=1996-10-05T12:00:00 \
        -device ati-mach64-gt,bus=bandit@f2000000,addr=0xd,device-id=0x4754,romfile=ati_mach_gt.rom \
        -drive if=none,id=sys,file=system.img,format=raw \
        -device scsi-hd,drive=sys,bus=scsi.0,scsi-id=0 \
@@ -180,8 +186,6 @@ Known limits
 
 - One CPU. POST shows 195 MHz for the 200 MHz part (the ROM's own speed
   table).
-- Running "Install Mac OS" a second time left no Caps Lock check in
-  ``boot-command``; keep a copy of the NVRAM file from the first install.
 - The 53C94 answers an empty SCSI id at once instead of after the
   selection time-out.
 - Open Firmware network boot is untested.

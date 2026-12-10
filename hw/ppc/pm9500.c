@@ -67,6 +67,7 @@ struct PM9500MachineState {
 
     PowerPCCPU *cpu;
     char *nvram;
+    char *copland_nvram;
     uint32_t pll_cfg;
 };
 
@@ -210,6 +211,9 @@ static void pm9500_init(MachineState *machine)
     if (pms->nvram) {
         qdev_prop_set_string(dev, "nvram-file", pms->nvram);
     }
+    if (pms->copland_nvram) {
+        qdev_prop_set_string(dev, "of-template", pms->copland_nvram);
+    }
     /* Copland dispatches every Events bit it reads */
     dev = DEVICE(object_resolve_path_component(gc, "pic"));
     qdev_prop_set_bit(dev, "events-masked", true);
@@ -253,6 +257,20 @@ static void pm9500_set_nvram(Object *obj, const char *value, Error **errp)
     pms->nvram = g_strdup(value);
 }
 
+static char *pm9500_get_copland_nvram(Object *obj, Error **errp)
+{
+    return g_strdup(PM9500_MACHINE(obj)->copland_nvram);
+}
+
+static void pm9500_set_copland_nvram(Object *obj, const char *value,
+                                     Error **errp)
+{
+    PM9500MachineState *pms = PM9500_MACHINE(obj);
+
+    g_free(pms->copland_nvram);
+    pms->copland_nvram = g_strdup(value);
+}
+
 static void pm9500_get_uint32(Object *obj, Visitor *v, const char *name,
                               void *opaque, Error **errp)
 {
@@ -285,6 +303,13 @@ static void pm9500_instance_init(Object *obj)
     object_property_set_description(obj, "nvram",
                                     "File holding the 8 KB NVRAM "
                                     "(default: blank, not saved)");
+    object_property_add_str(obj, "copland-nvram", pm9500_get_copland_nvram,
+                            pm9500_set_copland_nvram);
+    object_property_set_description(obj, "copland-nvram",
+                                    "NVRAM image written by Copland's NVRAM "
+                                    "Fixer: its Open Firmware partition is "
+                                    "copied in when the Copland boot script "
+                                    "is missing");
     object_property_add(obj, "pll-cfg", "uint32", pm9500_get_uint32,
                         pm9500_set_pll_cfg, NULL, &pms->pll_cfg);
     object_property_set_description(obj, "pll-cfg",

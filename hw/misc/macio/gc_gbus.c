@@ -56,6 +56,33 @@ static void nvram_store(GCGBusState *s, unsigned idx, uint8_t val)
     }
 }
 
+/*
+ * The Copland boot script: Copland D11E4's NVRAM Fixer writes Open
+ * Firmware variables (nvramrc with a BootMacOS word, a boot-command
+ * that calls it while Caps Lock is down, boot-device, load-base). Mac OS
+ * can set Open Firmware's partition back to its defaults, so with an
+ * of-template file (an NVRAM image the fixer wrote) the partition is
+ * copied from it at start and at each reset whenever BootMacOS is
+ * missing. Without Caps Lock the script starts Mac OS as before.
+ */
+static bool of_has_copland_boot(const uint8_t *of)
+{
+    return memmem(of, GC_NVRAM_OF_SIZE, "BootMacOS", 9) != NULL;
+}
+
+static void of_apply_template(GCGBusState *s)
+{
+    if (!s->have_of_template ||
+        of_has_copland_boot(s->nvram + GC_NVRAM_OF_OFFSET)) {
+        return;
+    }
+    for (unsigned i = 0; i < GC_NVRAM_OF_SIZE; i++) {
+        nvram_store(s, GC_NVRAM_OF_OFFSET + i, s->of_template[i]);
+    }
+    qemu_log_mask(LOG_GUEST_ERROR, "grand-central-gbus: Copland boot script "
+                  "restored into Open Firmware's NVRAM partition\n");
+}
+
 /* EPROM */
 
 /*
@@ -172,6 +199,7 @@ static void gbus_reset(DeviceState *dev)
 
     s->nvram_bank = 0;
     eprom_fill(s);
+    of_apply_template(s);
 }
 
 static void gbus_realize(DeviceState *dev, Error **errp)
@@ -198,6 +226,29 @@ static void gbus_realize(DeviceState *dev, Error **errp)
                         s->nvram_file);
         }
     }
+    if (s->of_template_file && *s->of_template_file) {
+        g_autofree char *buf = NULL;
+        gsize len;
+        GError *err = NULL;
+
+        if (!g_file_get_contents(s->of_template_file, &buf, &len, &err)) {
+            error_setg(errp, "cannot read Open Firmware template '%s': %s",
+                       s->of_template_file, err->message);
+            g_error_free(err);
+            return;
+        }
+        if (len != GC_NVRAM_SIZE ||
+            (uint8_t)buf[GC_NVRAM_OF_OFFSET] != 0x12 ||
+            (uint8_t)buf[GC_NVRAM_OF_OFFSET + 1] != 0x75 ||
+            !of_has_copland_boot((uint8_t *)buf + GC_NVRAM_OF_OFFSET)) {
+            error_setg(errp, "'%s' is not an 8 KB NVRAM image with the "
+                       "Copland boot script", s->of_template_file);
+            return;
+        }
+        memcpy(s->of_template, buf + GC_NVRAM_OF_OFFSET, GC_NVRAM_OF_SIZE);
+        s->have_of_template = true;
+        of_apply_template(s);
+    }
 }
 
 static void gbus_init(Object *obj)
@@ -223,6 +274,7 @@ static const VMStateDescription vmstate_gc_gbus = {
 static const Property gbus_properties[] = {
     DEFINE_PROP_MACADDR("mac", GCGBusState, macaddr),
     DEFINE_PROP_STRING("nvram-file", GCGBusState, nvram_file),
+    DEFINE_PROP_STRING("of-template", GCGBusState, of_template_file),
 };
 
 static void gbus_class_init(ObjectClass *oc, const void *data)

@@ -21,6 +21,10 @@ OBJECT_DECLARE_SIMPLE_TYPE(GCGBusState, GC_GBUS)
 
 #define GC_NVRAM_SIZE       0x2000
 
+/* Open Firmware's partition of the NVRAM */
+#define GC_NVRAM_OF_OFFSET  0x1800
+#define GC_NVRAM_OF_SIZE    0x800
+
 struct GCGBusState {
     SysBusDevice parent_obj;
 
@@ -31,6 +35,9 @@ struct GCGBusState {
 
     /* NVRAM */
     char *nvram_file;
+    char *of_template_file;
+    bool have_of_template;
+    uint8_t of_template[GC_NVRAM_OF_SIZE];
     int nvram_fd;
     uint8_t nvram_bank;
     uint8_t nvram[GC_NVRAM_SIZE];
