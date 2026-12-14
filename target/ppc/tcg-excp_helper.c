@@ -89,6 +89,34 @@ void helper_mac_debug_trap(CPUPPCState *env, target_ulong pc)
     msg[len] = 0;
     qemu_log_mask(LOG_GUEST_ERROR, "mac debugger trap at 0x" TARGET_FMT_lx
                   " (lr 0x" TARGET_FMT_lx "): %s\n", pc, env->lr, msg);
+    /* XXX debug: PPC_STOP_ON_TRAP=text pauses the VM at the first match */
+    {
+        static int stopped;
+        const char *want = getenv("PPC_STOP_ON_TRAP");
+        if (want && !stopped && strstr(msg, want)) {
+            uint32_t f = env->gpr[1], w[2];
+            stopped = 1;
+            qemu_log("XXX stop on trap: pc %08x lr %08x\n", (uint32_t)pc,
+                     (uint32_t)env->lr);
+            for (int i = 0; i < 32; i++) {
+                qemu_log("r%-2d %08x%s", i, (uint32_t)env->gpr[i],
+                         (i & 3) == 3 ? "\n" : "  ");
+            }
+            for (int n = 0; n < 32 && f; n++) {
+                if (cpu_memory_rw_debug(cs, f, w, 8, false)) {
+                    break;
+                }
+                uint32_t back = be32_to_cpu(w[0]), lr;
+                if (cpu_memory_rw_debug(cs, back + 8, &lr, 4, false)) {
+                    break;
+                }
+                qemu_log("frame %08x  saved lr %08x\n", back,
+                         be32_to_cpu(lr));
+                f = back;
+            }
+            qemu_system_vmstop_request(RUN_STATE_PAUSED);
+        }
+    }
 }
 
 void helper_TW(CPUPPCState *env, target_ulong arg1, target_ulong arg2,

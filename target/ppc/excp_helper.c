@@ -1752,6 +1752,34 @@ void powerpc_excp(PowerPCCPU *cpu, int excp)
                   " => %s (%d) error=%02x\n", env->nip, powerpc_excp_name(excp),
                   excp, env->error_code);
     env->excp_stats[excp]++;
+    /* XXX debug: where did a jump into garbage come from? */
+    if (((excp == POWERPC_EXCP_PROGRAM || excp == POWERPC_EXCP_HV_EMU) &&
+         qemu_loglevel_mask(LOG_GUEST_ERROR)) ||
+        ((excp == POWERPC_EXCP_DSI || excp == POWERPC_EXCP_ISI ||
+          excp == POWERPC_EXCP_ALIGN) && qemu_loglevel_mask(CPU_LOG_INT))) {
+        target_ulong sp = env->gpr[1];
+        int i;
+        qemu_log("XXX %s at %08x err %x dar %08x dsisr %08x: lr %08x ctr %08x r0 %08x r1 %08x "
+                 "r2 %08x r3 %08x r4 %08x r12 %08x r31 %08x\nXXX stack:",
+                 powerpc_excp_name(excp), (uint32_t)env->nip, env->error_code,
+                 (uint32_t)env->spr[SPR_DAR], (uint32_t)env->spr[SPR_DSISR],
+                 (uint32_t)env->lr, (uint32_t)env->ctr, (uint32_t)env->gpr[0],
+                 (uint32_t)sp, (uint32_t)env->gpr[2], (uint32_t)env->gpr[3],
+                 (uint32_t)env->gpr[4], (uint32_t)env->gpr[12],
+                 (uint32_t)env->gpr[31]);
+        for (i = 0; i < 12; i++) {
+            uint32_t w[3];
+            if (cpu_memory_rw_debug(env_cpu(env), sp, w, sizeof(w), 0)) {
+                break;
+            }
+            qemu_log(" %08x", be32_to_cpu(w[2]));
+            if (be32_to_cpu(w[0]) <= sp) {
+                break;
+            }
+            sp = be32_to_cpu(w[0]);
+        }
+        qemu_log("\n");
+    }
 
     switch (env->excp_model) {
     case POWERPC_EXCP_40x:
