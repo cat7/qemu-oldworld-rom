@@ -49,6 +49,7 @@ Contents
 =====================  ====================================================
 ``COPLAND-PORTING.txt``  porting notes: every failure found, its cause, code
                        offsets, the fix and the test results
+``RECIPE.rst``         building a working disk, step by step
 ``mactools/``          patch scripts (below), PEF / MacBinary / resource
                        helpers (``pefx``, ``pefedit``, ``macfrag``,
                        ``rsrcdcmp``, ``rcomp``, ``coplandscan`` ...), HFS
@@ -134,6 +135,10 @@ Not done by a script (see the porting notes):
   and Excel.
 - Some applications have compressed resources that Copland cannot expand;
   ``mactools/rsrcdcmp.py`` expands them.
+
+To build a whole working disk from a fresh install, in order, see
+``RECIPE.rst``; ``mactools/coplandpatch.py`` applies all system-library
+patches in one go and checks each result.
 
 Writing to a Copland disk
 -------------------------
