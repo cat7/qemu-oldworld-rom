@@ -6730,6 +6730,50 @@ static bool is_prefix_insn(DisasContext *ctx, uint32_t insn)
     return opc1(insn) == 1;
 }
 
+/*
+ * XXX debug: PPC_BREAK=ADDR[=WORD],... calls helper_mac_break before the
+ * instruction at ADDR (and only if the instruction there is WORD, when
+ * given: Copland's address spaces reuse virtual addresses).  ~WORD breaks
+ * at that instruction word wherever it is.
+ */
+static bool ppc_break_match(target_ulong pc, uint32_t insn)
+{
+    static int n = -1;
+    static uint32_t addr[64], word[64];
+
+    if (n < 0) {
+        const char *s = getenv("PPC_BREAK");
+        n = 0;
+        while (s && *s && n < 64) {
+            char *end;
+            if (*s == '~') {            /* ~WORD: that instruction anywhere */
+                addr[n] = 0xffffffff;
+                word[n] = strtoul(s + 1, &end, 16);
+                n++;
+                s = *end == ',' ? end + 1 : end;
+                continue;
+            }
+            addr[n] = strtoul(s, &end, 16);
+            word[n] = 0;
+            if (*end == '=') {
+                word[n] = strtoul(end + 1, &end, 16);
+            }
+            n++;
+            s = *end == ',' ? end + 1 : end;
+            if (*s && *s != ',' && !isxdigit((unsigned char)*s)) {
+                break;
+            }
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        if ((addr[i] == (uint32_t)pc || addr[i] == 0xffffffff) &&
+            (!word[i] || word[i] == insn)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void ppc_tr_translate_insn(DisasContextBase *dcbase, CPUState *cs)
 {
     DisasContext *ctx = container_of(dcbase, DisasContext, base);
@@ -6746,6 +6790,10 @@ static void ppc_tr_translate_insn(DisasContextBase *dcbase, CPUState *cs)
 
     ctx->cia = pc = ctx->base.pc_next;
     insn = translator_ldl_end(env, dcbase, pc, mo_endian);
+    if (ppc_break_match(pc, insn)) {
+        gen_update_nip(ctx, pc);
+        gen_helper_mac_break(tcg_env, tcg_constant_tl(pc));
+    }
     ctx->base.pc_next = pc += 4;
 
     if (!is_prefix_insn(ctx, insn)) {

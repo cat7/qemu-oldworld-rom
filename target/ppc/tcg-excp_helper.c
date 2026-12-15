@@ -119,6 +119,125 @@ void helper_mac_debug_trap(CPUPPCState *env, target_ulong pc)
     }
 }
 
+/*
+ * XXX debug: PPC_BREAK breakpoints (see ppc_break_match in translate.c).
+ * At each hit: registers, back chain and the PPC_BREAK_DUMP items, e.g.
+ *   PPC_BREAK_DUMP='r1:0x80;*r3:0x40;0x910:32'
+ * ADDR:LEN, rN[+OFF]:LEN, *rN[+OFF]:LEN (the word at rN+OFF, then that
+ * address).  PPC_BREAK_STOP=1 pauses the VM at the first hit.
+ */
+static void ppc_break_dump(CPUState *cs, CPUPPCState *env, const char *item)
+{
+    const char *p = item, *colon = strchr(item, ':');
+    unsigned long len = colon ? strtoul(colon + 1, NULL, 0) : 64;
+    uint32_t addr, w;
+    bool deref = false;
+    char what[64];
+
+    if (*p == '*') {
+        deref = true;
+        p++;
+    }
+    if (*p == 'r') {
+        char *end;
+        long reg = strtol(p + 1, &end, 10);
+        if (reg < 0 || reg > 31) {
+            return;
+        }
+        addr = env->gpr[reg];
+        if (*end == '+' || *end == '-') {
+            addr += strtol(end, NULL, 0);
+        }
+    } else {
+        addr = strtoul(p, NULL, 0);
+    }
+    snprintf(what, sizeof(what), "%.*s", colon ? (int)(colon - item) :
+             (int)strlen(item), item);
+    if (deref) {
+        if (cpu_memory_rw_debug(cs, addr, &w, 4, false)) {
+            qemu_log("  %s: [%08x] unreadable\n", what, addr);
+            return;
+        }
+        addr = be32_to_cpu(w);
+    }
+    if (len > 4096) {
+        len = 4096;
+    }
+    qemu_log("  %s = %08x:\n", what, addr);
+    for (unsigned long o = 0; o < len; o += 16) {
+        uint8_t b[16];
+        if (cpu_memory_rw_debug(cs, addr + o, b, 16, false)) {
+            qemu_log("    %08x: unreadable\n", (uint32_t)(addr + o));
+            break;
+        }
+        qemu_log("    %08x:", (uint32_t)(addr + o));
+        for (int i = 0; i < 16; i += 4) {
+            qemu_log(" %02x%02x%02x%02x", b[i], b[i + 1], b[i + 2], b[i + 3]);
+        }
+        qemu_log("  ");
+        for (int i = 0; i < 16; i++) {
+            qemu_log("%c", b[i] >= 0x20 && b[i] < 0x7f ? b[i] : '.');
+        }
+        qemu_log("\n");
+    }
+}
+
+void helper_mac_break(CPUPPCState *env, target_ulong pc)
+{
+    CPUState *cs = env_cpu(env);
+    static int hits[64];
+    static uint32_t pcs[64];
+    static int stopped;
+    const char *s = getenv("PPC_BREAK_MAX");
+    int max = s ? atoi(s) : 3, slot;
+    uint32_t f = env->gpr[1], w[2];
+
+    for (slot = 0; slot < 64 && pcs[slot] && pcs[slot] != (uint32_t)pc; slot++) {
+    }
+    if (slot == 64) {
+        return;
+    }
+    pcs[slot] = pc;
+    if (++hits[slot] > max) {
+        return;
+    }
+    qemu_log("XXX break %d at %08x lr %08x ctr %08x cr %08x\n", hits[slot],
+             (uint32_t)pc, (uint32_t)env->lr, (uint32_t)env->ctr,
+             (uint32_t)ppc_get_cr(env));
+    for (int i = 0; i < 32; i++) {
+        qemu_log("  r%-2d %08x%s", i, (uint32_t)env->gpr[i],
+                 (i & 3) == 3 ? "\n" : "");
+    }
+    qemu_log("  chain:");
+    for (int n = 0; n < 16 && f; n++) {
+        uint32_t back, lr;
+        if (cpu_memory_rw_debug(cs, f, w, 4, false)) {
+            break;
+        }
+        back = be32_to_cpu(w[0]);
+        if (back <= f || cpu_memory_rw_debug(cs, back + 8, &lr, 4, false)) {
+            break;
+        }
+        qemu_log(" %08x", be32_to_cpu(lr));
+        f = back;
+    }
+    qemu_log("\n");
+    s = getenv("PPC_BREAK_DUMP");
+    if (s) {
+        char *list = g_strdup(s), *save = NULL;
+        for (char *it = strtok_r(list, ";", &save); it;
+             it = strtok_r(NULL, ";", &save)) {
+            ppc_break_dump(cs, env, it);
+        }
+        g_free(list);
+    }
+    s = getenv("PPC_BREAK_STOP");
+    if (s && atoi(s) && !stopped) {
+        stopped = 1;
+        qemu_system_vmstop_request(RUN_STATE_PAUSED);
+    }
+}
+
 void helper_TW(CPUPPCState *env, target_ulong arg1, target_ulong arg2,
                uint32_t flags)
 {
