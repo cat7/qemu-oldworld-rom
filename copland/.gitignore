@@ -1,0 +1,15 @@
+# Never commit Apple, Microsoft or other third-party binaries, disk images
+# or disassembly of them.  The tools patch files you supply.
+InterfacesAndLibraries/
+maclibs/
+libs/
+build/
+out/
+__pycache__/
+*.bin
+*.pef
+*.img
+*.dis
+*.mb
+gdb/gdb.out
+.DS_Store

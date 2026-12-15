@@ -1,0 +1,530 @@
+Porting classic Mac OS applications to Copland D11E4 - known differences
+=========================================================================
+
+Collected while bringing OT TCP/IP, Netscape 3.01, TCP/IP Setup and
+Internet Explorer 4.01 to Copland. Each entry: symptom -> cause -> fix.
+
+LIBRARIES / CFM
+- Copland has no 68K networking (no MacTCP, no 68K Open Transport, no
+  ASLM). 68K net apps cannot work; use PowerPC or Fat builds.
+- PPC imports: check every imported library/symbol against
+  Mac OS Folder:System Libraries before installing. Tool: scratchpad
+  ieimports.py approach (macfrag.py + pefparse.py from copland-tcpip/tools).
+  Present in D11E4: InterfaceLib, MathLib, ThreadsLib, DragLib, ColorSync,
+  QuickTimeLib, QD3D/QD3DViewerLib, OT client libs (with our OT 1.2 port).
+  Absent: AppearanceLib, ContextualMenu, TextEncodingConverter, JManager;
+  TextCommon/UnicodeConverter lack some later calls.
+- "CFM assertion fileValidationLimit" in the log is normal noise.
+- CFM init block: the FSSpec pointer passed in
+  CFragSystem7InitBlock.fragLocator.u.onDisk.fileSpec is only valid
+  during the init routine (confirmed with gdb: later it points at stack
+  junk, FSpOpenDF returns -43). Apps that keep the pointer and use it
+  later fail. IE 4.01 does this in its "IE Stubs" self-binder and reports
+  "An error occurred loading the MathLib library" (MathLib is merely the
+  first library it binds).
+  Fix: patch the app so its init routine copies the 70-byte FSSpec into
+  its own storage. Tool: copland-tcpip/tools/patch_ie4.py (appends a
+  small routine to the code section, grows the data section's zero-fill
+  for the copy). Any Metrowerks app using "... IE Stubs"-style runtime
+  binding, or GetDiskFragment on its own file later, needs the same.
+
+- Components: Copland's Component Manager registers 'thng' files placed
+  in Mac OS Folder:Extensions at boot, including 68K ones (Internet
+  Config Extension 2.0, needed by IE: "Internet Config could not be
+  initialized").
+- Missing single functions in libraries that do exist (e.g. DragLib has
+  no TEGetHiliteRgn, TextCommon lacks ResolveDefaultTextEncoding and
+  TECGetInfo): apps that test only for the library (Gestalt 'drag') call
+  them anyway and jump to an unbound stub. In the QEMU log this shows as
+  "XXX HV_EMU at 00001de0 ... r2 00000000" with a garbage PC. Map the
+  "XXX stack" return addresses back to code offsets (subtract the code
+  base) and patch the caller. IE 4.01: two callers patched out.
+- Libraries Copland lacks entirely (AppearanceLib, ContextualMenu,
+  TextEncodingConverter, JManager) were all guarded by Gestalt/existence
+  checks in IE, so they needed nothing. The "Text Encoding Converter"
+  warning at IE startup is harmless.
+
+NETWORKING (our OT 1.2 TCP/IP port)
+- Netscape 3 uses Internet Services synchronously; IE 4.01's Microsoft
+  Internet Library opens them asynchronously
+  (OTAsyncOpenInternetServicesPriv(cfig, oflag, notifier, context,
+  clientCtx)) and waits for T_OPENCOMPLETE. That call was unimplemented
+  in the shim: IE said "The attempt to load ... failed" without sending a
+  single packet. Implemented in src/inetsvc.h (sync open, install
+  notifier, set async, notify T_OPENCOMPLETE).
+- Async completions must not be delivered from inside the async call:
+  IE stores the call's return value into the same status field its
+  notifier sets, so an early T_OPENCOMPLETE is overwritten and IE waits
+  forever (busy, Stop does nothing). Also, OT's internal
+  TNativeProvider::Notify does not reach notifiers on the shim's
+  endpoints. The shim now queues completions and calls the client's
+  notifier from an OT system task (OTCreateSystemTask /
+  OTScheduleSystemTask in OTUtilityLib), i.e. at the app's next event
+  loop pass.
+- OT event codes: T_OPENCOMPLETE is 0x20000007 (0x20000001 is
+  T_BINDCOMPLETE). A wrong code is silently ignored by the client, which
+  then times out and retries: looks like an extremely slow hang.
+- Retro68's MakePEF can file exports in the wrong export-hash bucket;
+  CFM then cannot find them (weak imports stay unbound -> call through a
+  null TVector, "HV_EMU at 00001de0 ... r12 00000000"). Check every PEF
+  we build with copland-tcpip/tools/pefhash.py; buildpkg.py now rebuilds
+  the inetshim table (OTInetGetInterfaceInfo, OTInetAddressToName,
+  OTInetMailExchange and 3 others were unreachable).
+- First check for any OT app: does it send anything at all? tcpdump on
+  install-test/net/net.pcap. No DNS query = failed inside the shim.
+
+DEBUGGING TECHNIQUES THAT WORKED
+- Find a loaded app in guest RAM: HMP "pmemsave 0 67108864 ram.bin",
+  search for a unique code/data run from the PEF, then derive section
+  bases from relocated pointers in the matching data page.
+- Copland maps code from the file in the shared 0x6xxxxxxx area at a
+  stable address across launches, so gdb hbreak on code base + offset
+  works (gdb: set architecture powerpc:common; target remote :1234).
+
+USER INTERFACE
+- Classic 'cdev' control panels crash Copland. Make setup tools plain
+  APPLs (put them in Mac OS Folder:Apple Menu Items).
+- Monitors resolution changes are not retained across restarts.
+
+FILES / DISK (when copying files in with hfsutils from the Mac host)
+- Copland rejects future dates: run hfsdates.py IMG 720 1996-10-10.
+- hfsutils leaves nonzero filStBlk/filRStBlk in catalog file records;
+  Copland logs "CatalogCreateRecord/ReplaceRecord: invalid catalog entry".
+  Fix: copland-tcpip/tools/catfix.py IMG 720 --fix.
+- Folder names: System Folder -> "Mac OS Folder"; Preferences in
+  Mac OS Folder:Preferences; shared libraries in
+  Mac OS Folder:System Libraries (no Extensions folder for libraries).
+- Power cuts leave swap files in Mac OS Folder:VM Files; delete them.
+
+BOOT
+- 9500 boots Copland only via BootMacOS in the OF boot-command; use
+  tools/copland-default.py so Restart stays in Copland.
+
+CRASHES, HANGS AND THE KERNEL (copland-tcpip/watchdog, "Watchdog" app)
+- All Toolbox apps share one cooperative world: one app that never calls
+  WaitNextEvent freezes the others (the mouse still moves).  Preemptive
+  kernel tasks (CreateTask, Kernel lib) keep running and can watch.
+- D11E4 is a debug build: every unhandled exception in an app goes to the
+  kernel's low-level nub (LLNub), which polls the modem port for a host
+  debugger with interrupts off: the whole machine freezes, mouse too.
+  In QEMU: NIP stuck at c0055bd8 (LLNubDriver_WaitForByte).
+  Switch the nub off at run time: KernelDebugUtil(0, {'LNUB', flags,0,0,0,0})
+  (Kernel lib) -> ConfigureLowLevelNub: bit 0 = use nub, bit 2 = noZombieMode.
+  With bit 0 clear the kernel terminates the crashed task itself and the
+  Process Manager cleans up: the app vanishes, the system goes on.
+  Boot keys read by KernelCore: Control = noZombieMode, Option = LL debugger.
+- A registered debugger (DSRegisterDebugger) is NOT asked for tasks with an
+  exception handler, and the Process Manager gives every app one.
+- KillProcess (ProcessesPreemptive) returns kernelIDErr (-2419): unusable.
+- TerminateTask on a cooperative app from outside: kernel page fault.  Make
+  the app crash in its own context instead: DSHoldTasks, DSGetTaskState (PC
+  of the held task), DSWriteMemory an illegal instruction (0) at the PC,
+  DSReleaseTasks; restore the word once the task is gone (shared code).
+- Calling conventions: UpTime() returns AbsoluteTime, a struct: declare it
+  as returning a struct (hidden pointer), not unsigned long long.
+- TaskInformation layout matches the D11E4 document (cpuTime at offset 48).
+- Kernel symbol names: each function ends with a traceback table holding its
+  name; memsave 0xc0000000 and read the name after the address.  KernelCore
+  is Mac OS Folder:System Libraries:KernelCore (PEF, exports noZombieMode).
+- Generic stubs: tools/mkimport.py FRAG.bin build/stubs, then mkimport.sh;
+  Processes, ProcessesPreemptive, DebuggerSupport were added this way.
+- Do NOT stay registered as the system debugger: cooperative interrupt
+  exceptions then reach you first, and ending that task (it is whatever app
+  is current, e.g. the Finder) beats SystemProcess's own cleanup ("No task to
+  terminate for cooperative interrupt exception"), leaving dead windows.
+  Register only around DSHoldTasks/DSWriteMemory and pass every exception on.
+- IE 4 hang at 94% CPU (2026-12-13): Memory Manager ("figm") heap asserts,
+  then NewTempPtr fails, Mixed Mode cannot load a DIL (CFM -2821), and
+  SysError(-2526) "not yet implemented" returns and is called again forever
+  (qemu.log grows by GBs).  The app still calls WaitNextEvent, so the
+  watchdog sees no stall.  Cause of the heap damage not yet known (IE, MS
+  libs, the OT shim, or 64 MB being too little).
+- HMP via QMP: quote file names ("pmemsave 0 N \"/path\""); unquoted
+  /path is parsed as a division of the size.
+
+MORE THAN ~85 MB OF RAM (copland-tcpip/tools/patch_kpool.py, 2026-12-13)
+- Stock D11E4 stops at "Microkernel initialization starting..." with 96 MB or
+  more (80 MB boots): qemu.log "Dispatcher: No kernel stacks available!", then
+  the nub (NIP c0055bd8).
+- Cause: the microkernel maps every RAM page before it has kernel stacks; the
+  records (~24 bytes/page) come from two fixed 256 KB blocks in
+  System Libraries:MemAllocatorGlobals (ggKernelResidentBigBlockSpace,
+  ggKernelResidentPageSpace). When they fill, the allocator makes a system
+  call, which needs a kernel stack.
+- Fix: patch_kpool.py GLOBALS.bin ALLOCATORS.bin 2048 (MacBinary via hcopy -m)
+  enlarges both kernel blocks to 2 MB (data section size + export offsets in
+  MemAllocatorGlobals; lis r6/r10,4 -> 0x20 at code+0x440c/0x442c in
+  MemAllocators). Covers ~680 MB; the pm9500 model allows 512 MB. Costs ~3.5 MB.
+- Verified on the test copy: 64, 128 and 512 MB boot (512 MB to the Finder).
+- Clock: with the guest date (QEMU -rtc base) before the dates already stored
+  on the disk (e.g. 1996-10-12 on a disk used up to 1996-10-24), DNS works but
+  no TCP connection is ever started (no SYN, not even an ARP for the router):
+  IE says it cannot open the page. With a later date (1996-10-26) IE browses.
+  The GUI's start_date + advance_date avoid this; net/run.sh now defaults to
+  1996-10-26 (RTC=YYYY-MM-DD to override).
+- IE 4 heap damage, more memory does not help (128 MB, 2026-12-13): it still
+  starts when opening the history sidebar. Caught at the first figm assert
+  (QEMU: PPC_STOP_ON_TRAP=figm pauses the VM and logs registers + call chain;
+  XXX debug code in target/ppc/tcg-excp_helper.c, uncommitted). Chain:
+  IE -> DeviceLoop -> DrawPicture -> PicItem -> PicItemSetPortParam ->
+  DisposeHandle (its own temporary) -> KillBlock -> SetFreeChain: the next
+  block's header is bad. In the heap a free block (on the free list) has its
+  header overwritten with the 0xBB free fill and QuickDraw region rows
+  (7fff y x1 x2 ...) sit inside freed memory: a use-after-free or overrun of a
+  region while IE's pictures are played back. Slowing the machine (gdb
+  conditional breakpoint) made it not happen: timing dependent.
+- Debug-heap block layout seen: 16-byte header {prev block, tags (ab00 xxxx
+  allocated, 0 free), size, serial / next free}, trailer 'zend'; free blocks
+  filled with 0xBB.
+- Heap-damage hunt stopped by the user (2026-12-13). Open facts: the history
+  sidebar worked once, in a run slowed down by a gdb conditional breakpoint,
+  so the damage depends on timing and is not a plain QuickDraw bug. The
+  picture IE draws just before the damage is its splitter bar (PnPixPat
+  with 32x8 1-bit patterns); GetPicPixPat itself reads it consistently.
+  IE's SIZE was raised to 16 MB on the test copy only; it did not help.
+
+TEST SUITE (copland-tcpip/suite, 2026-12-14)
+- Unattended host-run suite: CTS app in Startup Items of a suite disk, results
+  through the debugger trap into qemu.log, cts.py boots/collects/summarizes;
+  cts.py imports lists what an app's PowerPC imports need. See suite/README.txt.
+- First finding: Copland's native OT delivers T_OPENCOMPLETE, T_BINDCOMPLETE
+  and T_CONNECT to the notifier INSIDE OTAsyncOpenEndpoint / OTBind /
+  OTConnect (classic OT on Mac OS delivers them after the call returns).
+  IE 4 stores the call's return value into the status its notifier set, so an
+  early completion is lost: likely cause of "IE looks up the name, then never
+  connects" (no SYN, no ARP for the router). Timing-dependent: depends on
+  whether OT's kernel task runs before the call returns.
+- Earlier "clock earlier than disk dates breaks TCP" was probably this same
+  intermittent hang, not the clock.
+- AESend(kAEWaitReply, timeout) to an app stuck in a modal alert never
+  returns on Copland (timeout ignored); the sender hangs too. Use
+  kAEQueueReply and wait for the 'aevt'/'ansr' reply yourself (suite/launch.c).
+
+MICROSOFT OFFICE 98 (suite run 2026-12-14)
+- Word/Excel/PowerPoint start but show "cannot load the Microsoft Office 98
+  shared libraries". Static imports are all satisfied once the OLE libraries
+  (CD: Office Custom Install:Installer Files: Microsoft OLE Automation, OLE
+  Library, Structured Storage) are in Mac OS Folder:Extensions; the weak
+  AppearanceLib/AOCELib/PowerMgrLib imports do not matter.
+- Real cause: the init routine of fragment Microsoft_Office_98 (Office:Microsoft
+  Office 98) patches a trap (imports NSetTrapAddress/SetToolTrapAddress/
+  SetOSTrapAddress...). Copland asserts "SetTrapAddress called on a trap that
+  can't be set" (TrapAddress.c line 825), then "Mixed Mode fatal error:
+  selector not in RD, N->E" and loops on SysError(-2526). Which trap: not yet
+  identified (PPC_STOP_ON_TRAP="SetTrapAddress called" stops there).
+- Trap found and patched (copland-tcpip/tools/patch_office98.py, on the suite
+  disk only): Microsoft_Office_98 code+0x2e48 SetOSTrapAddress(..., 0xA0AE
+  _VADBProc). Install skipped (code+0x2e28 beq->b), restore at quit nop'd
+  (code+0x5d8b8).
+- Next blocker, also patched: code+0x37b8 calls _OSDispatch (0xA88F) via
+  CallUniversalProc with undocumented selector 0x55 (procInfo 0x3ae) when
+  Gestalt 'os  ' bit 10 is set; Copland sets the bit but its OSDispatch RD
+  lacks the selector -> "Mixed Mode fatal error: selector not in RD, N->E".
+  code+0x37f4 bne->nop takes Office's own fallback.
+- Next blocker, open: a crash into the nub during library init. Last faults
+  (-d int): DSI at 72214558 dar a0980003 with r1 = 03540bee (misaligned), on a
+  path from Office code+0x4a78 (just after its GetResource/0xA9A0 patch is
+  installed at code+0x49c4) -> code+0x10d64 -> code+0x10ee8 (pokes a
+  low-memory flag word at sec1+0x10d30). Office code base in that boot:
+  0x72ef2090. Suspect the GetResource patch (SetToolTrapAddress 0xA9A0).
+- Suite: --dflags guest_errors,int --log-limit 2000 logs exceptions.
+- 2026-12-14 afternoon, all on the suite disk only (tools/patch_office98.py,
+  tools/fix_office_alias.py, tools/hfsalias.py):
+  * The "open blocker" above was code+0xd898: with its flag set it calls
+    _HWPriv sel 9 via CallOSTrapUniversalProc(GetOSTrapAddress(0xA198));
+    Copland's trap entry is a0980003 (no code) -> 68k emulator jumps there.
+    code+0xd8b8 beq->b (always MakeDataExecutable). Library init now passes.
+  * The 0x5d8b8 nop (ADB restore at quit) must also nop the following
+    lwz r2,20(r1) (0x5d8bc): else TOC=0 and Office crashes in ExitToShell.
+  * Word/Excel/PowerPoint 'alis' 199 "Office Folder" points at Microsoft's
+    build volume; Copland ResolveAlias never tries the relative path (-35).
+    fix_office_alias.py rewrites it for the disk.
+  * The apps' cfrg has appSubdirID = 199: Mac OS CFM searches the Office
+    folder for Microsoft_Office_98 through that alias.  Copland's CFM
+    (System Libraries:CodeFragmentServer) ignores appSubdirID and does not
+    follow alias files; Word then finds WlmInit unresolved -> "cannot load
+    the shared libraries".  Workaround: a copy of the library next to the
+    apps ("Microsoft Office 98 (Copland)"); the copy in Office must stay
+    (FirstRunInstaller finds First Run from there).  Two copies = two
+    instances of Microsoft_Shared_Memory_98 if Graph etc. (in Office) run.
+  * FirstRunInstaller: Finder search loops forever (Copland Finder type is
+    not 'FNDR'): code+0x1018 skip.  AESend right after LaunchApplication
+    fails on Copland (-609 by signature / -600 by PSN) until the launcher
+    yields once (suite aeprobe=1 proves it): AESend retry stub at
+    code+0x10a0 (WaitNextEvent(0) between tries, found via FindSymbol).
+  * Now: Word starts, hands off to "Microsoft Office First Run" and quits
+    cleanly; First Run shows its name/organization dialog.  QEMU sendkey
+    from the suite does not reach it (field stays empty); next: type it by
+    hand (--show) or fix key injection, then see whether the install and
+    Word's relaunch work.
+  * First Run (typed by hand, cts.py --keep --show) installs fine: it puts
+    the registration ('CDrz' 1000/1600/1825) into Office:Microsoft Office 98
+    and Preferences:Microsoft Office Settings (8), and copies MS shared
+    libraries into Mac OS Folder:Extensions with 1997/98 dates (Copland logs
+    "CatalogCreateRecord: invalid catalog entry" for them: a warning only;
+    run hfsdates afterwards).  The library copy next to the apps must be
+    the personalized one.
+  * Then "The application was unable to start due to an error" (failure 9):
+    the library's CFM init calls WlmInit when LMGetMenuList() != nil, and on
+    Copland it is not nil at load, so Office initializes twice and the
+    second RegisterClass fails.  code+0xf0 beq->b (patch_office98.py).
+  * Next: Word calls PPCInit ("not implemented, yet" on Copland), then
+    crashes inside Copland's Apple Event code converting the launch
+    parameters into an Apple event (asserts aedm bufferSize..., aevt
+    aeCoerceAppParamsToAppleEventErr; DSI at 0x71057ffc, DAR 0xa0028).
+    The suite launches with launchAppParameters = nil.
+- 2026-12-15, Copland system fixes, suite disk only (backups
+  suite-before-mixedmode.img, -before-appleevents.img, -before-processes.img):
+  * MixedMode (System Libraries:68kEnvironment:MixedMode), 68k->native call
+    path code+0x1b70..0x1ba0: loads the TVector into r13 and calls through
+    it without setting r12.  Office's run-time thunks (TVector + code in the
+    heap: lwz r0,0x2c(r12) ...) need r12 = TVector: Excel DSI in the heap
+    with lr = MixedMode code+0x1ba4.  tools/patch_mixedmode.py uses r12.
+  * AppleEvents (AppleEventsBundle:AppleEvents), coercion typeAppParameters
+    -> typeAppleEvent at code+0x4d4: a record with class/ID but
+    messageLength 0 (OLE's OleWinExec: 'DDE '/'EMBD') goes to
+    AEConvertAEDFToDesc with no data -> -1700; AppEnvFrag then sends an
+    uninitialized event: "Could not create app params Apple Event, error
+    -1700 (AppEnvFrag.c, line 363)" and a crash in AppleEventsPreemptive
+    code+0x7f78 (DAR 0xa0028).  tools/patch_appleevents.py builds a
+    parameterless event of that class/ID instead (code in the function's
+    traceback table).
+  * Processes (System Libraries:Processes): LaunchApplication always starts
+    a new process.  Mac OS returns the running one.  Launching SimpleText
+    twice floods SysError 15; Excel starts itself again through
+    OleWinExec ("Configuring Office Components") and floods SysError -2526.
+    tools/patch_processes.py appends a routine to the code section (PEF
+    re-laid by pefedit): with launchContinue and launchAppSpec naming a
+    running process's file it returns that PSN and noErr (no SetFront, no
+    launch event).
+  * "Configuring Office Components": each Office app starts the others
+    (OleWinExec) so they register in Preferences:PPC Registration Database
+    (+ Office Registration Cache).  PowerPoint/Word then crashed in the
+    Office library code+0x11f20: (**menu).menuProc on Copland is a handle
+    whose master pointer (0x1065c) is not mapped; Office reads **h+4 to see
+    whether it is its own defproc stub.  With the Watchdog on, the crashed
+    app is closed and Excel starts it again: the "loop" that ate memory.
+    patch_office98.py rewrites code+0x11f1c..0x11f50 to answer "not ours"
+    for master pointers below 1 MB.  Found with -d int: last DSI before the
+    debugger, back chain fitted with symlr.py (Office base 0x7349d090).
+  * Then configuring completes (Excel, PowerPoint, Word all running), and
+    Excel says "A lexicon (Excel 409 Lexicon) is missing or damaged"
+    (Office:Excel 409 Lexicon, 'OTLB', resource fork only).
+  * The lexicon is no OLE type library (resources XCEL VERS XINT STR# ICHS
+    vers; OLE's LoadTypeLib wants 'OTLB' resources).  Excel code+0x3abe5c
+    finds it with p-code routine 0x188214 (3 language IDs), then
+    HOpenResFile and 'XINT' 256.  Probe: trap words at the failure targets
+    0x3ac34c/0x3ac360 (-d guest_errors logs "XXX PROGRAM" with registers):
+    the lookup fails.  With a copy of the lexicon next to the applications
+    (Microsoft Office 98:Excel 409 Lexicon) Excel opens it, shows its menu
+    bar and formula bar, then "Cannot start the Office Assistant because
+    QuickTime is not installed".  So Excel looks for Office files in the
+    application folder, not Office: (Office folder from the library's own
+    location = the "(Copland)" copy, or the 'alis' 199 lookup failing).
+    Other Office: lookups (Graph lexicon, Startup, add-ins, help) will miss
+    the same way: copying files is a workaround, not the fix.
+  * Suite additions: --dfilter, --log-late, --keys, --cfg, --no-watchdog
+    stall.txt (paused register samples + back chains + code words),
+    crash.txt code words, suite/whereis.py (map return addresses to
+    fragment offsets), cfm group: alis/cfmw/cfmn tests, process type/creator.
+
+IE 4 NETWORK FIXES (2026-12-14, found with the suite)
+-----------------------------------------------------
+1. Early completions.  Copland's OTClientLib calls an endpoint's notifier with
+   T_OPENCOMPLETE/T_BINDCOMPLETE/T_CONNECT inside OTAsyncOpenEndpoint/OTBind/
+   OTConnect.  IE stores the call's result over what its notifier set and
+   waits for ever.  New fragment OTClientLib (src/otclient.c) in
+   OpenTptInternetLib forwards all 84 calls to Copland's original, renamed
+   OTClientLiX in OpenTransportLib's cfrg (OTConfigLib, OTXTILib,
+   OTInetControllerLib, OTInetClientLiX and the shim import OTClientLiX
+   directly).  Notifiers are wrapped; events that arrive while the process is
+   inside an OT call are queued and delivered from an OT timer task (5 ms),
+   in order.  The shim's own services queue (inetsvc.h) starts its timer only
+   when the call has returned, and the services endpoint no longer passes its
+   own T_DATA (DNS replies) to the client.
+2. First async open of a boot.  Before an async open the controller loads
+   tcpm udpm rawipm ip ipm arpm dnr macip arp_ddp ip_ddp; the last three
+   (IP over AppleTalk) are not in the package and the failed load hung the
+   open.  The shim reports them loaded (inetshim.c is_macip).
+3. Stream state machines.  Copland's CreateStreamStateMachine(buf, size,
+   structSize, ?, proc, ctx) allocates when proc is set and otherwise builds
+   the machine inside buf; OT 1.2 passes a pointer to a stack word, so every
+   synchronous configuration was built over the caller's stack.  Copland's
+   object also uses +0x28..+0x3b: the shim put the controller's client data
+   at +0x2c (the async path then copied the interface name to a garbage
+   pointer).  Now: client data at +0x40, sync machines in an OTAllocMem block
+   freed at Complete (src/otsm.h).
+4. Second process.  OTInetControllerLib (and OTInetClientLiX) had global
+   data while all Copland OT libraries are per process: the controller was
+   bound to the first process's OT instances (a second process could not
+   create it: OTCreateTimerTask 0, -3211; after a Watchdog kill it called
+   freed memory).  Both are per process now (buildpkg.py per_process).  The
+   interface a controller configures lives on in the kernel, so a later
+   process's controller finds it there: ip answers -3236 (interface), -3216
+   (routes), -3221 (I_LINK of dnr); the shim takes those as done (otsm.h
+   sm_fix_result).  Suite: --helpers N runs N more CTS copies, each in its
+   own process (all pass, also while the main one keeps its endpoints).
+Suite results (release build): all ot tests, helpers and IE (homepage, about
+24 connections) pass on every boot, also as third networking process.
+
+--- 2026-12-15: fonts, Office Assistant, new diagnosis tools ---
+FOND not reachable: on Copland GetResource('FOND', id) returns nil (ResError 0)
+  for every Fonts-folder family, ResLoad on or off; only the System file's
+  FOND 0 is found.  Office 98 builds its font cache from the FONDs and crashed
+  with an empty cache (Office library code+0x25a80, uninitialized offset).
+  Workaround: tools/fondsync.py copies Preferences:FONDShadow's FONDs into the
+  System file (suite disk only).  Suite test core.fond checks it.
+  After it Excel shows full menus, toolbars and formula bar.
+Office Assistant: needs QuickTime (all QuickTimeLib exports are stubs); its
+  alert's OK button ignores the mouse, Return works.
+Tools:
+  QEMU PPC_BREAK=addr[=insnword],...  PPC_BREAK_DUMP='r1+0x40:48;*r3:64;ADDR:LEN'
+    PPC_BREAK_MAX=n PPC_BREAK_STOP=1 -> "XXX break" lines with registers,
+    back chain and dumps in qemu.log, no binary patching needed.
+  copland-tcpip/tools/coplandscan.py index DIR... / scan APP --libs DIR:
+    import check against Copland's libraries (606 fragments, 2312 stub exports).
+    Office forecast: PPC Toolbox, DI*, OSA (Word), QuickTime (PowerPoint
+    sound; IMusic25 has 3 non-weak missing NA* imports).
+CFM appSubdirID (2026-12-15, suite disk only): tools/patch_cfmsubdir.py patches
+  System Libraries:CodeFragmentServer (boot library 'maxb', runs at
+  0xc00a7080).  Copland's search folders take a depth; the application's
+  folder was recognized/activated/checked with depth 0.  For an application
+  whose captured cfrg has usage kApplicationCFrag and appSubdirID != 0 the
+  patch uses depth 1 (the folder's immediate subfolders too) at:
+  EstablishClosureSearching 0x160a8 (recognize) and 0x160f0 (activate; also
+  calls RecognizeFolderContents(folder,'shlb',1) since 0x160a8 runs only for
+  a new folder), IsCandidateVisible 0xcb94 (visibility), DeleteClosure
+  0x19d10 (deactivate).  The depth is kept in the closure (LoadClosure size
+  0x48 -> 0x4c, +0x48 zeroed at 0x18c2c).  Superset of Mac OS (all immediate
+  subfolders, not only the alias target).  Result: Excel loads
+  Microsoft_Office_98 and finds the Excel 409 Lexicon in Office: with no copies
+  next to the apps ("(Copland)" library copy and lexicon copy removed).
+  The library move made Excel re-run "Configuring Office Components" once
+  (with an Assistant "not enough memory" alert during it).
+  Backups: suite-before-cfmsubdir.img (with the copies, before the patch),
+  suite-cfmsubdir-noreg.img (patch, before the --keep configuring run).
+  Debugging: PPC_BREAK=~WORD (instruction word anywhere) found the server's
+  load address; the helper keeps 64 pcs, so prefer exact addresses.
+Suite oddity: Excel startup shows "The document "cts.cfg" could not be
+  opened, because the application program that created it could not be
+  found." (cts.cfg is the suite's config file; not yet traced).
+Next Office blocker: DSI dar 0x0a000008 (r3 = 0x0a000000) after the alerts.
+
+== Simple apps, compressed resources (2026-12-15) ==
+- Plan item 4: Office stop criterion = Excel opens a worksheet and saves a
+  file; budget two more Office fixes, simple apps in between.
+- Office apps given 32 MB (tools/setsize.py, SIZE -1/0): no change, Excel still
+  crashes at dar 0x0a000008 after the cts.cfg alert; the 66 heap-block asserts
+  (BigBlock trailer, MemDbg trailer) are the same with 6 and 32 MB.
+- Copland's Resource Manager does not expand System 7 compressed resources
+  (data starts A89F6572, attribute 0x01), although the System file has
+  dcmp 0-3 and ncmp 0/2.  Effects: SimpleText (dcmp 3) "unable to run because
+  of a serious error"; Graphing Calculator (dcmp 0, cfrg compressed): the
+  PowerPC code is not found and the 68k part says "You need a Macintosh
+  equipped with a PowerPC processor" (CFM asserts "result == oldHash").
+- tools/rsrcdcmp.py expands dcmp 0 on the host (algorithm and 179-word table
+  from the System's ncmp 0, disassembled; each result checked against the
+  header length).  dcmp 3 (68k only, 7.7 KB) is not done.  Of 51 apps on the
+  suite disk 4 are compressed: Graphing Calculator, Script Editor (dcmp 0,
+  now expanded on suite.img), SimpleText, Desktop Patterns (dcmp 3).
+  After expanding, Graphing Calculator runs native and Script Editor runs
+  (both PASS).  Backup: suite-before-dcmp.img.
+- SimpleText 1.3.1 from the ClarisWorks CD (QuickTime 2.5 disk, not
+  compressed) added as Mac OS 8 Applications:SimpleText 1.3.1: still "serious
+  error", no assert: a second, separate SimpleText problem.
+- Note Pad and Scrapbook (not compressed): 4x "GetMenu failed to
+  GetResource" (Menus.c 481), then Mixed Mode fatal "selector not found in
+  RD, E->N", trap A88F (_OSDispatch) selector 0x55, then SysError(-2526)
+  flood.
+- cts.py: --disk IMG (run a test copy); cts.cfg written in Mac Roman.
+- ClarisWorks 5.0: /Users/hsp/Downloads/ClarisWorks5.0b.iso, copied to
+  install-test/suite/claris/cw5.iso (HFS partition 1, "ClarisWorks Office").
+  VISE installer "Install ClarisWorks" put on test copy claris/suite-cw.img
+  (CW Install folder); not run yet.  The CD also has QuickTime 2.5.
+- Simple apps, round 2: Graphing Calculator (native, after rsrcdcmp) and
+  Script Editor PASS; Stickies and Jigsaw Puzzle run (Stickies' quit asks
+  "notes saved... reappear?", which blocks the test's quit); Scrapbook fails
+  like Note Pad (GetMenu x4, Mixed Mode A88F sel 0x55, -2526 flood);
+  Find File crashes (low-level debugger, DAR ffffffff); SimpleSound not reached.
+- "cts.cfg could not be opened" alert: the Finder opens every Startup Items
+  entry; not Office's.  cts.py now makes cts.cfg invisible: alert gone.
+- ClarisWorks 5 installer (VISE, 68k): Continue on "After installation, you
+  should restart... Click Continue to quit all running applications" crashed
+  the system: DSI DAR 'aevt' in AEDataModel AEGetSubDescBasicType.  Chain
+  (found with PPC_BREAK, tools/symlr.py, tools/tbmap.py): CAESend
+  (AppleEventsLib code+0x430) -> AESendEventQueueReply (AppleEventsPreemptive)
+  -> AEPutAttributeDesc(event, 'from', desc) with an uninitialized desc.
+  Cause: Copland's AESend with a nil reply (allowed with kAENoReply) skips
+  building the 'from' address (GetCurrentProcess + AECreateDesc 'psn ') but
+  still sends it (mode 2, event queue) and disposes it.
+  tools/patch_aesend.py: a nil reply goes to new code at code+0x7b40 that
+  builds the 'from' descriptor, then on at 0x7d4.  On test copy
+  claris/suite-cw.img only (patched file install-test/suite/aesend/
+  AppleEventsLib.patched.bin).  The 'aevt' crash is gone.
+- Next ClarisWorks installer blocker: after the quit events, "VSLServer:
+  DeliverKernelNotification() err" and the installer process crashes (DSI
+  pc 0x71989aa0, DAR 0x0147b690; the pc differs between runs).  The
+  installer quits every process: SystemProcess (APPL/proc), Finder (type
+  '.NDR', so not recognized as the Finder), CTS.
+- Load bases seen: AEDataModel 0xc006c080, AppleEventsPreemptive 0x71563080,
+  AppleEventsLib 0x7265a080, CodeFragmentServer 0xc00a7080.
+
+Note Pad / Scrapbook: _OSDispatch selector 0x55 (2026-12-15)
+- The 4 "GetMenu failed" asserts are harmless: Note Pad asks for MENU 131-134, which it lacks, and checks for nil.
+- Real failure: with the Drag Manager present (Gestalt 'drag' bit 0), both apps call A88F selector 0x55 (OSErr f(ProcPtr)), ignore the result.
+  Copland's A88F routine descriptor (TrapTable data+0x9958, 50 selectors 0x12..0x6a, no 0x50/0x54/0x55) has no 0x55 -> Mixed Mode fatal, -2526 flood.
+- tools/patch_osdispatch.py copies the RD to the end of TrapTable's data section with a 0x55 record cloned from 0x3c (WakeUpProcess, procInfo 0xe0)
+  and repoints gToolboxTrapTable[0x8f] (data+0x19f84, the only reference).
+- Test copy install-test/suite/osdisp/suite-osd.img, run 20261215-173401: Note Pad and Scrapbook PASS (windows up, quit OK).
+  Side effect: debug build prints "ProcessServer: sendWakeUpEvent: ... error -600" on screen per call (cosmetic).
+- Not on suite.img or the real disk yet (system library: ask first).
+
+- 2026-12-15 user approved: patched AppleEventsLib + TrapTable installed on suite.img (backup suite-before-aesend-osdisp.img); run 20261215-173905: Note Pad, Scrapbook, Graphing Calculator PASS.
+
+SimpleText 1.3.1 "unable to run because of a serious error" (2026-12-15)
+- The alert is SimpleText's own (STR# 1000: error "204" -> needs System 7, anything else -> serious error).
+  Initialize (CODE 4) fails when ResError() != 0 after GetNewMBar(128), or the MBAR handle is nil.
+- Test with the ResError result cleared in the app (run 20261215-174644): SimpleText runs, full menu bar.
+  So Copland's GetNewMBar returns a good menu bar but leaves ResError set (GetMenu's MDEF lookup, -192 likely).
+- tools/patch_getnewmbar.py (MenusBundle, fragment Menus, in place, same size): tightens the menu loop's end test
+  and calls LoadResource(MBAR) before returning -> ResError = noErr, as on Mac OS.
+- Test copy install-test/suite/mbar/suite-mbar.img, run 20261215-175122: SimpleText 1.3.1, Note Pad, Scrapbook,
+  Graphing Calculator all PASS.  Not on suite.img or the real disk yet (system library: ask first).
+
+- 2026-12-15 user approved: patched MenusBundle installed on suite.img (backup suite-before-getnewmbar.img).
+
+Simple apps round 3 + Office one-run check (2026-12-15, suite.img with AESend/OSDispatch/GetNewMBar patches)
+- SimpleSound: PASS as is (run 20261215-175833).
+- Find File 1.1.2: crashes before drawing anything (run 20261215-175652): DSI inside the 68k emulator
+  (pc 0x68086280, emulator base ~0x68060000, dar ffffffff, opcode 0x4e75).  Own segment loader (CODE 0 has 1 entry,
+  segments with 0x28-byte headers).  Parked: needs 68k-level tracing.
+- Word: splash, then crash DSI pc 73532624 dar 0x0a000010 (run 20261215-180001) - same signature as Excel (dar 0x0a000008).
+- PowerPoint: alert "There is not enough memory to load the Microsoft Office 98 Drawing shared library" (run 20261215-180144).
+Word/Excel DSI at Microsoft Component Library code+0x8294 (2026-12-15):
+  System Libraries held MCL 2.22 (from IE 4.01); Office's OLE Library and
+  Structured Storage are 2.24 and share "Microsoft Shared Data" with it, so
+  the reg-DB list head (S+0x20) read as 1 and the walk faulted (dar
+  0x0a000010 Word, 0x0a000008 Excel).  Test copy mcl/suite-mcl.img with the
+  2.24 MCL (office/ext/Microsoft Component Library.bin) in System Libraries:
+  Word and Excel no longer crash.  Exports of 2.22 and 2.24 are identical.
+  Next blocker (same for 3 apps): "not enough memory to load" an Office
+  fragment: Word "Visual Basic Editor could not be loaded", Excel
+  Microsoft_Assistant_98, PowerPoint Microsoft_Drawing_98 (both fragments
+  inside Office:Microsoft Office 98).  No CFM assertion is logged.
+  IE 4.01 "error loading MS Parser Library (PPC)" happens on suite.img too
+  (run 20261215-182314), so it is not caused by the MCL change.
+  MCL 2.24 installed on suite.img (backup suite-before-mcl224.img).
+"Not enough memory to load <Office fragment>" = CFM -2804 (2026-12-15):
+  GetSharedLibrary("Microsoft_Assistant_98") from Microsoft_Office_98
+  (call Office code+0x29398) -> "Can't load Microsoft_Assistant_98, in
+  closure for Microsoft_Assistant_98".  A GetSharedLibrary closure has no
+  root file/folder; visibility comes from process+0x50 (0x18-byte entries
+  from +0xc: +8 FSO, +0x10 type, +0x14 depth; entry 0 = app file, entry 1 =
+  app folder 'shlb' depth 0), so Office: was not searched.  Fix (test copy
+  cfmproc/suite-cfmproc.img only): copland-tcpip/tools/patch_cfmprocdepth.py
+  on top of patch_cfmsubdir.py, hook at IsCandidateVisible 0xcad8 (depth 1
+  for entry 1 when the app's cfrg has appSubdirID; hook code+0x23d60, live
+  0xc00cade0).  FSO+0x1c bit 0x10 = file.  Result: PowerPoint opens a new
+  presentation; Excel and PowerPoint load the Assistant, which then says
+  QuickTime is not installed/enabled; Word still "Visual Basic Editor could
+  not be loaded" (not investigated).
