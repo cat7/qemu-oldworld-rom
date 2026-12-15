@@ -75,7 +75,18 @@ What you need
   and Apple's MPW interfaces and libraries, which you supply. The build
   scripts run inside a Retro68 container that sees this folder as ``/w``
   (``docker exec retro68-copland bash /w/suite/build.sh``); output goes
-  to ``build/``.
+  to ``build/``. Set the container up once, with Apple's MPW interfaces
+  and libraries in ``InterfacesAndLibraries/`` (ignored by git)::
+
+      docker run -d --name retro68-copland -w /w -v "$PWD":/w \
+          --entrypoint sleep ghcr.io/autc04/retro68:latest infinity
+      docker exec retro68-copland bash /Retro68-build/bin/interfaces-and-libraries.sh \
+          /Retro68-build/toolchain /w/InterfacesAndLibraries
+
+  The second step installs the headers into the container's toolchain;
+  re-run it whenever the container is re-created. The four build scripts
+  are ``suite/build.sh``, ``mactools/build.sh``, ``app/build.sh`` and
+  ``watchdog/build.sh``.
 
 Patching
 ========

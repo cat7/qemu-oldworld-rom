@@ -2,4 +2,4 @@ set pagination off
 set confirm off
 set architecture powerpc:common
 target remote 127.0.0.1:1234
-source /Users/hsp/src/claude-code/copland-tcpip/gdb/nub.py
+source /Users/hsp/src/claude-code/qemu-ppc-oldworld-rom/copland/gdb/nub.py
