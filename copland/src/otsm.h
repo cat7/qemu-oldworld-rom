@@ -38,7 +38,7 @@ static long x_OTSMSetState(long sm, long state)
 }
 
 /*
- * The controller is per process (tools/buildpkg.py), but the interface it
+ * The controller is per process (mactools/buildpkg.py), but the interface it
  * configures lives in the kernel STREAMS and outlives the process.  A later
  * process's controller configures it again: ip answers the interface ioctl
  * (0x6b33) with -3236 and its routes (I_STR 0x6a0a) with -3216, which

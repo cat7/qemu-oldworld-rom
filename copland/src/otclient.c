@@ -12,7 +12,7 @@
  * and never connects.  (Found with suite/ot.c, test ot.tcp_async.)
  *
  * This fragment is named OTClientLib; Copland's own is renamed OTClientLiX
- * in OpenTransportLib's cfrg (tools/buildpkg.py), and OT's internal users
+ * in OpenTransportLib's cfrg (mactools/buildpkg.py), and OT's internal users
  * import OTClientLiX directly, so only applications come through here.
  * Every call is forwarded.  Notifiers given to OTAsyncOpen* and
  * OTInstallNotifier are wrapped: an event that arrives while this process

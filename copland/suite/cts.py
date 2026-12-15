@@ -24,21 +24,23 @@ import argparse, collections, datetime, http.server, json, os, re, shutil, socke
 import subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TOOLS = os.path.join(HERE, '..', 'tools')
+TOOLS = os.path.join(HERE, '..', 'mactools')
+REPO = os.path.normpath(os.path.join(HERE, '..', '..'))   # the QEMU tree
 sys.path.insert(0, TOOLS)
 
-COP = '/Volumes/Macdata/qemu/copland'
+# Your files: disk images under $COPLAND_DIR/install-test, ROMs in $COPLAND_ROMS.
+COP = os.environ.get('COPLAND_DIR', '/Volumes/Macdata/qemu/copland')
 IT = COP + '/install-test'
 WORK = IT + '/suite'
 SUITE_IMG = WORK + '/suite.img'
 SRC_IMG = IT + '/net/Copland-tcpip.img'
 SYS_IMG = IT + '/MacOS8.0-system.img'
 NVRAM = IT + '/net'                      # nvram.bin + copland-nvram.bin: boot Copland, no Caps Lock
-QEMU = '/Users/hsp/src/claude-code/qemu-ppc-oldworld-rom/build/qemu-system-ppc'
-APP = '/Applications/qemu-system-ppc-oldworld-rom'
-BIOS_DIR = '/Users/hsp/src/claude-code/qemu-ppc-oldworld-rom/pc-bios'
+QEMU = os.environ.get('COPLAND_QEMU', os.path.join(REPO, 'build', 'qemu-system-ppc'))
+APP = os.environ.get('COPLAND_ROMS', '/Applications/qemu-system-ppc-oldworld-rom')   # pm9500.rom, ati_mach_gt.rom
+BIOS_DIR = os.path.join(REPO, 'pc-bios')
 CTS_BIN = os.path.join(HERE, '..', 'build', 'suite', 'CTS.bin')
-HFSDATES = COP + '/tools/hfsdates.py'
+HFSDATES = os.path.join(TOOLS, 'hfsdates.py')
 CATFIX = os.path.join(TOOLS, 'catfix.py')
 EXPORTS = WORK + '/exports.json'
 HFSHOME = WORK + '/.hfshome'

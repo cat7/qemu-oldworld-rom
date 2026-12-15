@@ -2,7 +2,7 @@
 """Write MakeImport-style stub sources for one PEF fragment.
 
 mkimport.py FRAGMENT.bin OUTDIR  ->  OUTDIR/<lib>/{__stub.s,__stub.exp,objname}
-Build with tools/mkimport.sh inside the Retro68 container.
+Build with mactools/mkimport.sh inside the Retro68 container.
 """
 import os, sys
 sys.path.insert(0, os.path.dirname(__file__))

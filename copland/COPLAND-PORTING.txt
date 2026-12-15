@@ -9,7 +9,7 @@ LIBRARIES / CFM
   ASLM). 68K net apps cannot work; use PowerPC or Fat builds.
 - PPC imports: check every imported library/symbol against
   Mac OS Folder:System Libraries before installing. Tool: scratchpad
-  ieimports.py approach (macfrag.py + pefparse.py from copland-tcpip/tools).
+  import check (now mactools/coplandscan.py).
   Present in D11E4: InterfaceLib, MathLib, ThreadsLib, DragLib, ColorSync,
   QuickTimeLib, QD3D/QD3DViewerLib, OT client libs (with our OT 1.2 port).
   Absent: AppearanceLib, ContextualMenu, TextEncodingConverter, JManager;

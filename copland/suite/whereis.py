@@ -8,7 +8,7 @@ ADDR -> file:fragment code+offset.  Load addresses change from boot to boot;
 the code bytes do not.
 """
 import os, re, struct, sys
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'mactools'))
 import macfrag, pefparse
 
 

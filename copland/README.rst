@@ -49,17 +49,16 @@ Contents
 =====================  ====================================================
 ``COPLAND-PORTING.txt``  porting notes: every failure found, its cause, code
                        offsets, the fix and the test results
-``tools/``             patch scripts (below), PEF / MacBinary / resource
+``mactools/``          patch scripts (below), PEF / MacBinary / resource
                        helpers (``pefx``, ``pefedit``, ``macfrag``,
-                       ``rsrcdcmp``, ``coplandscan`` ...), HFS fixes
-                       (``catfix``)
-``hosttools/``         HFS image helpers (``hfsdates``, ``mkhfs``,
-                       ``hfscopy`` ...) and gdb scripts
+                       ``rsrcdcmp``, ``rcomp``, ``coplandscan`` ...), HFS
+                       image helpers (``catfix``, ``hfsdates``, ``mkhfs``,
+                       ``catdump`` ...), the OT TCP/IP build scripts
 ``suite/``             CTS, the test runner: a guest application plus the
                        host driver ``cts.py`` (see ``suite/README.txt``)
 ``src/``, ``app/``     the Open Transport TCP/IP port and its setup app
 ``watchdog/``          a watchdog extension used by the test runner
-``gdb/``               gdb scripts for the pm9500 debug nub
+``gdb/``               gdb scripts and helpers for the pm9500 debug nub
 =====================  ====================================================
 
 What you need
@@ -69,9 +68,14 @@ What you need
 - A Copland D11E4 installation on an HFS disk image, and the applications
   you want to run. Not included.
 - Python 3 and hfsutils (``hmount``, ``hcopy``, ...).
+- The Python package ``capstone`` for the disassembling tools (``pefx``,
+  ``pefparse``); the patch scripts do not need it.
+- gdb with Python support, for the scripts in ``gdb/``.
 - For the C parts (CTS, TCP/IP, watchdog): the Retro68 PowerPC toolchain
-  (the build scripts run inside a Retro68 container) and Apple's MPW
-  interfaces and libraries, which you supply.
+  and Apple's MPW interfaces and libraries, which you supply. The build
+  scripts run inside a Retro68 container that sees this folder as ``/w``
+  (``docker exec retro68-copland bash /w/suite/build.sh``); output goes
+  to ``build/``.
 
 Patching
 ========
@@ -79,7 +83,7 @@ Patching
 Each patch script reads a file in MacBinary (``hcopy -m``) and writes the
 patched file::
 
-    python3 tools/patch_getnewmbar.py MenusBundle.bin MenusBundle.patched.bin
+    python3 mactools/patch_getnewmbar.py MenusBundle.bin MenusBundle.patched.bin
 
 It first checks the original bytes and refuses a file that differs (for
 example one already patched). Library paths below are in ``Mac OS
@@ -118,15 +122,15 @@ Not done by a script (see the porting notes):
   Libraries; Internet Explorer 4.01 installs 2.22 there, which crashes Word
   and Excel.
 - Some applications have compressed resources that Copland cannot expand;
-  ``tools/rsrcdcmp.py`` expands them.
+  ``mactools/rsrcdcmp.py`` expands them.
 
 Writing to a Copland disk
 -------------------------
 
 After every hfsutils write to a Copland disk, run both::
 
-    python3 hosttools/hfsdates.py IMG 720 1996-10-10
-    python3 tools/catfix.py IMG 720 --fix
+    python3 mactools/hfsdates.py IMG 720 1996-10-10
+    python3 mactools/catfix.py IMG 720 --fix
 
 Copland rejects dates later than its own, and logs "invalid catalog entry"
 for records hfsutils leaves with nonzero start-block fields. ``720`` is the
@@ -146,6 +150,18 @@ applications and reports PASS, FAIL or a crash, with screenshots::
 ``--launch`` takes all paths after one flag. A crash ends the run. See
 ``suite/README.txt``.
 
+``cts.py`` finds QEMU in this tree (``build/qemu-system-ppc``) and its
+QEMU firmware in ``pc-bios``. Point it at your own files with:
+
+=====================  ====================================================
+``COPLAND_DIR``        your work folder; disk images in
+                       ``install-test/`` (``suite/suite.img`` = the Copland
+                       disk under test, ``MacOS8.0-system.img`` = a second
+                       disk, read-only)
+``COPLAND_ROMS``       folder with ``pm9500.rom`` and ``ati_mach_gt.rom``
+``COPLAND_QEMU``       a different ``qemu-system-ppc``
+=====================  ====================================================
+
 The PPC_BREAK debug aid on this branch logs registers and memory at guest
 addresses without changing guest code::
 
@@ -155,8 +171,9 @@ Caveats
 =======
 
 Some scripts still contain absolute paths of the machine they were written
-on (``suite/cts.py``, ``tools/coplandscan.py``, the gdb scripts); edit the
-constants at their top.
+on (``mactools/coplandscan.py``, the gdb scripts, a few image helpers);
+edit the constants at their top. The porting notes mention the original
+folder names (``copland-tcpip/tools`` is now ``mactools``).
 
 License
 =======
