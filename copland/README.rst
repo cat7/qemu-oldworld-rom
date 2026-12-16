@@ -30,7 +30,8 @@ SimpleText 1.3.1           runs, full menus
 Note Pad, Scrapbook        run
 Graphing Calculator        runs
 SimpleSound                runs
-Internet Explorer 4.01     starts; "error loading MS Parser Library"
+Internet Explorer 4.01     starts, after a warning that the Text Encoding
+                           Converter is missing (see RECIPE.rst, Office e.)
 PowerPoint 98              opens a new presentation (after a QuickTime alert
                            from the Office Assistant)
 Excel 98                   menus and toolbars (after the same alert); opening

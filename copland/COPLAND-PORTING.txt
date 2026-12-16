@@ -528,3 +528,19 @@ Word/Excel DSI at Microsoft Component Library code+0x8294 (2026-12-15):
   presentation; Excel and PowerPoint load the Assistant, which then says
   QuickTime is not installed/enabled; Word still "Visual Basic Editor could
   not be loaded" (not investigated).
+
+IE "error loading MS Parser Library" after Office (2026-12-16)
+--------------------------------------------------------------
+IE 4.01 ran on the suite disk until Office's First Run (backups
+suite-before-firstrun.img: PASS, suite-after-firstrun.img: the error).
+First Run adds Extensions:Text Encoding Converter (shlb/encv) and the Text
+Encodings folder.  MS Parser Library imports TextEncodingConverter weakly
+(cts.py imports): with no such library, IE runs; with Office's present,
+loading it fails under Copland and takes MS Parser Library with it.
+Replacing Office's older MS Library Folder copies (Parser, Internet,
+Container) with IE's newer ones changed nothing.  Removing Text Encoding
+Converter: IE starts (warning "Text Encoding Converter has not been
+found", can be turned off); PowerPoint and Excel as before (runs
+20261216-075614, -075904, -080230 on tec/suite-notec.img).  Why the
+converter fails to load is not investigated.
+

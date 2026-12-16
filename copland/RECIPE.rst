@@ -176,9 +176,8 @@ to the Copland disk:
   Preferences Library, MS Variant Lib, Microsoft Component Library) into
   ``Mac OS Folder:System Libraries`` (Copland finds shared libraries only
   there);
-- ``Internet Config Extension`` into ``Mac OS Folder:Extensions``, the
-  ``MS Preference Panels`` folder into ``Mac OS Folder``, and
-  ``Configuration Manager`` into ``Mac OS Folder:Control Panels``.
+- ``Internet Config Extension`` into ``Mac OS Folder:Extensions``, and the
+  ``MS Preference Panels`` folder into ``Mac OS Folder``.
 
 ``hfsdiff.py`` between the system disk before and after the installer shows
 everything it added.
@@ -232,7 +231,19 @@ d. Start Word once and complete "Microsoft Office First Run" (name and
    and let "Configuring Office Components" finish (it starts the other
    applications once). Both need the keyboard: run the machine in a window.
 
-e. Replace IE's Component Library (2.22) with Office's (2.24): Word and
+e. Remove the ``Text Encoding Converter`` that First Run put in ``Mac OS
+   Folder:Extensions`` (keep a copy): under Copland it fails to load, and
+   with it IE's MS Parser Library, which imports it weakly ("An error
+   occurred loading the MS Parser Library"). Without it IE starts, with a
+   "Text Encoding Converter has not been found" warning that can be turned
+   off; PowerPoint and Excel are unchanged::
+
+       get "Mac OS Folder:Extensions:Text Encoding Converter" tec.bin
+       hmount "$IMG" >/dev/null && hdel "untitled:Mac OS Folder:Extensions:Text Encoding Converter"; humount
+       python3 mactools/hfsdates.py "$IMG" 720 1996-10-10
+       python3 mactools/catfix.py "$IMG" 720 --fix
+
+f. Replace IE's Component Library (2.22) with Office's (2.24): Word and
    Excel crash on the older one::
 
        get "Mac OS Folder:Extensions:Microsoft Component Library" mcl.bin
