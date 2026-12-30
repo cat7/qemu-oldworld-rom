@@ -882,10 +882,24 @@ static void awacs_unrealize(DeviceState *dev)
     }
 }
 
+static int awacs_post_load(void *opaque, int version_id)
+{
+    AWACSState *s = opaque;
+
+    /* the voice reopens at the saved rate when sound next arrives */
+    if (!s->pending_rate) {
+        s->pending_rate = s->cur_sample_rate;
+    }
+    s->cur_sample_rate = 0;
+    awacs_update_volume(s);
+    return 0;
+}
+
 static const VMStateDescription vmstate_awacs = {
     .name = "awacs",
-    .version_id = 2,
-    .minimum_version_id = 2,
+    .version_id = 3,
+    .minimum_version_id = 3,
+    .post_load = awacs_post_load,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT32(sound_ctrl, AWACSState),
         VMSTATE_UINT32(codec_ctrl, AWACSState),
@@ -894,6 +908,9 @@ static const VMStateDescription vmstate_awacs = {
         VMSTATE_UINT32(frame_count_base_val, AWACSState),
         VMSTATE_INT64(frame_count_base_ns, AWACSState),
         VMSTATE_INT32(pending_rate, AWACSState),
+        VMSTATE_INT32(cur_sample_rate, AWACSState),
+        VMSTATE_UINT32_ARRAY(codec_regs, AWACSState, 8),
+        VMSTATE_UINT8(dma_in_status, AWACSState),
         VMSTATE_END_OF_LIST()
     }
 };

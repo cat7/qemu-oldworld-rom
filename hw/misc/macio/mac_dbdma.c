@@ -45,6 +45,7 @@
 #include "qemu/module.h"
 #include "qemu/log.h"
 #include "system/dma.h"
+#include "system/runstate.h"
 #include "trace.h"
 
 /* debug DBDMA */
@@ -1301,10 +1302,47 @@ static const VMStateDescription vmstate_dbdma_channel = {
     }
 };
 
+/*
+ * A command a device was still holding when the state was saved (an armed
+ * receive descriptor, sound being played) is known to that device only by
+ * a host pointer. Hand such commands to their devices again, once every
+ * device has its own state back and the machine starts.
+ */
+static void dbdma_vm_state_change(void *opaque, bool running, RunState state)
+{
+    DBDMAState *s = opaque;
+    int i;
+
+    if (!running || !s->resume_io) {
+        return;
+    }
+    s->resume_io = false;
+    for (i = 0; i < DBDMA_CHANNELS; i++) {
+        DBDMA_channel *ch = &s->channels[i];
+
+        if (ch->io.processing && ch->rw) {
+            ch->io.dma_end = dbdma_end;
+            ch->io.device_busy = false;
+            ch->io.start_ns = g_get_monotonic_time() * 1000;
+            ch->rw(&ch->io);
+        }
+    }
+    DBDMA_kick(s);
+}
+
+static int dbdma_post_load(void *opaque, int version_id)
+{
+    DBDMAState *s = opaque;
+
+    s->resume_io = true;
+    return 0;
+}
+
 static const VMStateDescription vmstate_dbdma = {
     .name = "dbdma",
     .version_id = 3,
     .minimum_version_id = 3,
+    .post_load = dbdma_post_load,
     .fields = (const VMStateField[]) {
         VMSTATE_STRUCT_ARRAY(channels, DBDMAState, DBDMA_CHANNELS, 1,
                              vmstate_dbdma_channel, DBDMA_channel),
@@ -1478,6 +1516,7 @@ static void mac_dbdma_realize(DeviceState *dev, Error **errp)
     DBDMAState *s = MAC_DBDMA(dev);
 
     s->bh = qemu_bh_new_guarded(DBDMA_run_bh, s, &dev->mem_reentrancy_guard);
+    qemu_add_vm_change_state_handler(dbdma_vm_state_change, s);
 }
 
 static void mac_dbdma_class_init(ObjectClass *oc, const void *data)

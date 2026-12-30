@@ -162,6 +162,7 @@ static void pm9500_init(MachineState *machine)
                              !pms->debug_nub, &error_abort);
     qdev_realize_and_unref(DEVICE(pms->cpu), NULL, &error_fatal);
     cpu_ppc_tb_init(&pms->cpu->env, PM9500_TBFREQ);
+    cpu_ppc_tb_vmstate_register(&pms->cpu->env);
     qemu_register_reset(pm9500_cpu_reset, pms);
 
     /* Hammerhead: registers and the DRAM bank decode */

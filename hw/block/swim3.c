@@ -27,6 +27,7 @@
 #include "hw/block/swim3.h"
 #include "hw/ppc/mac_dbdma.h"
 #include "migration/vmstate.h"
+#include "qemu/error-report.h"
 #include "qapi/error.h"
 #include "system/address-spaces.h"
 #include "system/dma.h"
@@ -831,9 +832,56 @@ static const Property swim3_properties[] = {
     DEFINE_PROP_DRIVE("drive", Swim3State, blk),
 };
 
+static int swim3_pre_save(void *opaque)
+{
+    Swim3State *s = opaque;
+
+    if (s->pending_io) {
+        error_report("swim3: cannot save state during a disk transfer");
+        return -EBUSY;
+    }
+    return 0;
+}
+
 static const VMStateDescription vmstate_swim3 = {
     .name = "swim3",
-    .unmigratable = 1,
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .pre_save = swim3_pre_save,
+    .fields = (const VMStateField[]) {
+        VMSTATE_UINT8(setup_reg, Swim3State),
+        VMSTATE_UINT8(mode_reg, Swim3State),
+        VMSTATE_UINT8(error, Swim3State),
+        VMSTATE_UINT8(phase_lines, Swim3State),
+        VMSTATE_UINT8(int_flags, Swim3State),
+        VMSTATE_UINT8(int_mask, Swim3State),
+        VMSTATE_UINT8(pram, Swim3State),
+        VMSTATE_UINT8(step_count, Swim3State),
+        VMSTATE_UINT8(cur_track_reg, Swim3State),
+        VMSTATE_UINT8(cur_sector_reg, Swim3State),
+        VMSTATE_UINT8(format, Swim3State),
+        VMSTATE_UINT8(first_sec, Swim3State),
+        VMSTATE_UINT8(xfer_cnt, Swim3State),
+        VMSTATE_UINT8(gap_size, Swim3State),
+        VMSTATE_BOOL(irq_level, Swim3State),
+        VMSTATE_UINT8(timer_val, Swim3State),
+        VMSTATE_INT64(timer_start_ns, Swim3State),
+        VMSTATE_TIMER_PTR(usec_timer, Swim3State),
+        VMSTATE_BOOL(disk_in, Swim3State),
+        VMSTATE_BOOL(motor_on, Swim3State),
+        VMSTATE_BOOL(is_ready, Swim3State),
+        VMSTATE_BOOL(eject_latch, Swim3State),
+        VMSTATE_INT32(step_dir, Swim3State),
+        VMSTATE_INT32(cur_track, Swim3State),
+        VMSTATE_INT32(cur_head, Swim3State),
+        VMSTATE_INT32(cur_sector, Swim3State),
+        VMSTATE_INT32(drive_mode, Swim3State),
+        VMSTATE_INT32(access_state, Swim3State),
+        VMSTATE_UINT8(target_sect, Swim3State),
+        VMSTATE_TIMER_PTR(step_timer, Swim3State),
+        VMSTATE_TIMER_PTR(access_timer, Swim3State),
+        VMSTATE_END_OF_LIST()
+    }
 };
 
 static void swim3_class_init(ObjectClass *klass, const void *data)

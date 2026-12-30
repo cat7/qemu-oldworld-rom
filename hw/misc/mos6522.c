@@ -1094,10 +1094,35 @@ static const VMStateDescription vmstate_mos6522_timer = {
     }
 };
 
+static int mos6522_post_load(void *opaque, int version_id)
+{
+    MOS6522State *s = opaque;
+    int i;
+
+    /*
+     * Read-side bookkeeping belongs to the timeline that was left behind:
+     * its timestamps may lie in the future of the restored virtual clock.
+     */
+    for (i = 0; i < ARRAY_SIZE(s->timers); i++) {
+        s->timers[i].last_read_d = -1;
+        s->timers[i].last_read_real_ns = -1;
+    }
+    s->t1_probe_pending = false;
+    s->t2_counter_run = 0;
+
+    /* A T2 expiry that was held back when the state was saved */
+    timer_del(s->t2_retry);
+    if (!s->timers[1].fired && (s->ier & T2_INT)) {
+        timer_mod(s->t2_retry, s->timers[1].next_irq_time);
+    }
+    return 0;
+}
+
 const VMStateDescription vmstate_mos6522 = {
     .name = "mos6522",
     .version_id = 1,
     .minimum_version_id = 1,
+    .post_load = mos6522_post_load,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT8(a, MOS6522State),
         VMSTATE_UINT8(b, MOS6522State),

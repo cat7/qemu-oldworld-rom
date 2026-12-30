@@ -1108,8 +1108,8 @@ void escc_register_dma(ESCCState *s, void *dbdma)
 
 static const VMStateDescription vmstate_escc_chn = {
     .name = "escc_chn",
-    .version_id = 3,
-    .minimum_version_id = 1,
+    .version_id = 4,
+    .minimum_version_id = 4,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT32(vmstate_dummy, ESCCChannelState),
         VMSTATE_UINT32(reg, ESCCChannelState),
@@ -1122,14 +1122,16 @@ static const VMStateDescription vmstate_escc_chn = {
         VMSTATE_BUFFER(wregs, ESCCChannelState),
         VMSTATE_BUFFER(rregs, ESCCChannelState),
         VMSTATE_UINT32_V(extint, ESCCChannelState, 3),
+        VMSTATE_UINT8_V(wr7p, ESCCChannelState, 4),
+        VMSTATE_BOOL_V(rx_dma_used, ESCCChannelState, 4),
         VMSTATE_END_OF_LIST()
     }
 };
 
 static const VMStateDescription vmstate_escc = {
     .name = "escc",
-    .version_id = 3,
-    .minimum_version_id = 1,
+    .version_id = 4,
+    .minimum_version_id = 4,
     .fields = (const VMStateField[]) {
         VMSTATE_STRUCT_ARRAY(chn, ESCCState, 2, 3, vmstate_escc_chn,
                              ESCCChannelState),

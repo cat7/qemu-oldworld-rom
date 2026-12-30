@@ -1214,6 +1214,55 @@ void cpu_ppc_tb_init(CPUPPCState *env, uint32_t freq)
     tb_env->last_tb_real_ns = -1;
 }
 
+static int cpu_ppc_tb_post_load(void *opaque, int version_id)
+{
+    CPUPPCState *env = opaque;
+
+    /* The monotonic-read bookkeeping refers to the abandoned timeline */
+    env->tb_env->last_tb = -1;
+    env->tb_env->last_tb_real_ns = -1;
+    ppc_maybe_interrupt(env);
+    return 0;
+}
+
+static const VMStateDescription vmstate_ppc_tb_env = {
+    .name = "ppc-tb-env",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .fields = (const VMStateField[]) {
+        VMSTATE_INT64(tb_offset, ppc_tb_t),
+        VMSTATE_UINT64(decr_next, ppc_tb_t),
+        VMSTATE_TIMER_PTR(decr_timer, ppc_tb_t),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
+static const VMStateDescription vmstate_ppc_tb = {
+    .name = "ppc-tb",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .post_load = cpu_ppc_tb_post_load,
+    .fields = (const VMStateField[]) {
+        VMSTATE_STRUCT_POINTER(tb_env, CPUPPCState, vmstate_ppc_tb_env,
+                               ppc_tb_t),
+        VMSTATE_UINT32(pending_interrupts, CPUPPCState),
+        VMSTATE_UINT32(irq_input_state, CPUPPCState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
+/*
+ * The CPU's own vmstate carries neither the timebase offset, the armed
+ * decrementer nor the interrupts latched for delivery. For a snapshot
+ * restored into the same machine model all of them are plain state on
+ * QEMU_CLOCK_VIRTUAL, which is itself restored, so save them as they are.
+ * Without them a restored guest never gets another decrementer interrupt.
+ */
+void cpu_ppc_tb_vmstate_register(CPUPPCState *env)
+{
+    vmstate_register(NULL, 0, &vmstate_ppc_tb, env);
+}
+
 void cpu_ppc_tb_reset(CPUPPCState *env)
 {
     PowerPCCPU *cpu = env_archcpu(env);

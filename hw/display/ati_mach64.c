@@ -2285,8 +2285,19 @@ static void ati_mach64_exit(PCIDevice *dev)
     qemu_graphic_console_close(s->con);
 }
 
+static int ati_mach64_post_load(void *opaque, int version_id)
+{
+    ATIMach64State *s = opaque;
+
+    s->mode_dirty = true;
+    return 0;
+}
+
 static const VMStateDescription vmstate_ati_mach64 = {
     .name = "ati-mach64",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .post_load = ati_mach64_post_load,
     .fields = (const VMStateField[]) {
         VMSTATE_PCI_DEVICE(parent_obj, ATIMach64State),
         VMSTATE_UINT32_ARRAY(regs, ATIMach64State, ATI_MACH64_NUM_REGS),
@@ -2297,6 +2308,34 @@ static const VMStateDescription vmstate_ati_mach64 = {
         VMSTATE_UINT8(dac_mask, ATIMach64State),
         VMSTATE_UINT8(dac_comp_index, ATIMach64State),
         VMSTATE_UINT8_ARRAY(dac_comp_buf, ATIMach64State, 3),
+        VMSTATE_BOOL(bm_data_mode, ATIMach64State),
+        VMSTATE_UINT8(bm_reg, ATIMach64State),
+        VMSTATE_INT32(bm_reg_count, ATIMach64State),
+        VMSTATE_TIMER_PTR(vblank_timer, ATIMach64State),
+        VMSTATE_TIMER_PTR(vblank_end_timer, ATIMach64State),
+        VMSTATE_BOOL(hb_active, ATIMach64State),
+        VMSTATE_BOOL(hb_mono, ATIMach64State),
+        VMSTATE_BOOL(hb_byte_align, ATIMach64State),
+        VMSTATE_BOOL(hb_lsb_first, ATIMach64State),
+        VMSTATE_BOOL(hb_bigendian, ATIMach64State),
+        VMSTATE_BOOL(hb_triple, ATIMach64State),
+        VMSTATE_BOOL(hb_rot24, ATIMach64State),
+        VMSTATE_INT32(hb_host_bpp, ATIMach64State),
+        VMSTATE_INT32(hb_dst_bpp, ATIMach64State),
+        VMSTATE_INT32(hb_x, ATIMach64State),
+        VMSTATE_INT32(hb_y, ATIMach64State),
+        VMSTATE_INT32(hb_x0, ATIMach64State),
+        VMSTATE_INT32(hb_w, ATIMach64State),
+        VMSTATE_INT32(hb_h, ATIMach64State),
+        VMSTATE_INT32(hb_h0, ATIMach64State),
+        VMSTATE_INT32(hb_bit, ATIMach64State),
+        VMSTATE_INT32(hb_words, ATIMach64State),
+        VMSTATE_UINT32(hb_dst_base, ATIMach64State),
+        VMSTATE_INT32(hb_dst_pitch, ATIMach64State),
+        VMSTATE_UINT32(hb_frgd_clr, ATIMach64State),
+        VMSTATE_UINT32(hb_bkgd_clr, ATIMach64State),
+        VMSTATE_UINT8(hb_frgd_mix, ATIMach64State),
+        VMSTATE_UINT8(hb_bkgd_mix, ATIMach64State),
         VMSTATE_END_OF_LIST()
     }
 };

@@ -832,10 +832,11 @@ static void macio_grandcentral_init(Object *obj)
 
 static const VMStateDescription vmstate_macio_grandcentral = {
     .name = "macio-grandcentral",
-    .version_id = 0,
-    .minimum_version_id = 0,
+    .version_id = 1,
+    .minimum_version_id = 1,
     .fields = (const VMStateField[]) {
         VMSTATE_PCI_DEVICE(parent_obj.parent, GrandCentralMacIOState),
+        VMSTATE_TIMER_PTR(esp_irq_timer, GrandCentralMacIOState),
         VMSTATE_END_OF_LIST()
     }
 };

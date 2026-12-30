@@ -219,7 +219,7 @@ void adb_register_autopoll_callback(ADBBusState *s, void (*cb)(void *opaque),
 
 static const VMStateDescription vmstate_adb_bus = {
     .name = "adb_bus",
-    .version_id = 0,
+    .version_id = 1,
     .minimum_version_id = 0,
     .fields = (const VMStateField[]) {
         VMSTATE_TIMER_PTR(autopoll_timer, ADBBusState),
@@ -227,6 +227,9 @@ static const VMStateDescription vmstate_adb_bus = {
         VMSTATE_UINT8(autopoll_rate_ms, ADBBusState),
         VMSTATE_UINT16(autopoll_mask, ADBBusState),
         VMSTATE_BOOL(autopoll_blocked, ADBBusState),
+        VMSTATE_UINT16_V(pending, ADBBusState, 1),
+        VMSTATE_INT32_V(poll_index, ADBBusState, 1),
+        VMSTATE_UINT8_V(status, ADBBusState, 1),
         VMSTATE_END_OF_LIST()
     }
 };

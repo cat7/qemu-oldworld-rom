@@ -276,6 +276,7 @@ struct DBDMAState {
 
     MemoryRegion mem;
     DBDMA_channel channels[DBDMA_CHANNELS];
+    bool resume_io;   /* state loaded: re-issue commands in progress */
     QEMUBH *bh;
 };
 

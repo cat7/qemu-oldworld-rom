@@ -1265,7 +1265,7 @@ static void mesh_realize(DeviceState *dev, Error **errp)
 
 static const VMStateDescription vmstate_mesh = {
     .name = "mesh",
-    .version_id = 4,
+    .version_id = 5,
     .minimum_version_id = 1,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT8_ARRAY(fifo, MESHState, MESH_FIFO_SIZE),
@@ -1291,6 +1291,9 @@ static const VMStateDescription vmstate_mesh = {
         VMSTATE_BOOL_V(step_done_pending, MESHState, 3),
         VMSTATE_BOOL_V(dma_fifo, MESHState, 4),
         VMSTATE_BOOL_V(seq_running, MESHState, 4),
+        VMSTATE_INT32_V(sel_pending_target, MESHState, 5),
+        VMSTATE_TIMER_PTR_V(sel_timer, MESHState, 5),
+        VMSTATE_TIMER_PTR_V(int_timer, MESHState, 5),
         VMSTATE_END_OF_LIST()
     }
 };

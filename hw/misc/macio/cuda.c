@@ -1187,8 +1187,8 @@ static const MemoryRegionOps mos6522_cuda_ops = {
 
 static const VMStateDescription vmstate_cuda = {
     .name = "cuda",
-    .version_id = 8,
-    .minimum_version_id = 8,
+    .version_id = 9,
+    .minimum_version_id = 9,
     .fields = (const VMStateField[]) {
         VMSTATE_STRUCT(mos6522_cuda.parent_obj, CUDAState, 0, vmstate_mos6522,
                        MOS6522State),
@@ -1204,6 +1204,15 @@ static const VMStateDescription vmstate_cuda = {
         VMSTATE_BUFFER(pram, CUDAState),
         VMSTATE_TIMER_PTR(one_sec_timer, CUDAState),
         VMSTATE_UINT8(one_sec_mode, CUDAState),
+        VMSTATE_TIMER_PTR(treq_timer, CUDAState),
+        VMSTATE_BOOL(sync_treq_owed, CUDAState),
+        VMSTATE_INT64(sr_int_due_ns, CUDAState),
+        VMSTATE_BOOL(sr_attn_unread, CUDAState),
+        VMSTATE_BOOL(sr_attn_taken, CUDAState),
+        VMSTATE_UINT8(sync_hold, CUDAState),
+        VMSTATE_BOOL(sync_portb_read, CUDAState),
+        VMSTATE_BOOL(sync_pulse_held, CUDAState),
+        VMSTATE_INT64(sync_hold_limit_ns, CUDAState),
         VMSTATE_END_OF_LIST()
     }
 };
