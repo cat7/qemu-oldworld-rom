@@ -121,6 +121,7 @@ Script                     File                         Fixes
                                                         its subfolder (Office)
 ``patch_cfmprocdepth.py``  ``CodeFragmentServer``       the same for libraries it loads
                                                         later by name
+``patch_kernelidle.py``    ``KernelCore``               host CPU use of an idle guest
 ``patch_office98.py``      Office 98's ``Microsoft      Office-side workarounds
                            Office 98`` library
 ``patch_ie4.py``           Internet Explorer 4.01       its "IE Stubs" binder

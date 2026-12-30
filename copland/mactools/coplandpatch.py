@@ -66,6 +66,10 @@ STEPS = [
      ['CodeFragmentServer'],
      lambda i, o: [['patch_cfmprocdepth.py', i[0], o[0]]],
      [('3cf140a2729f6a391adb79f99f4cbdc13b77b7b1', '531a2660a70761ea95ea8b3589c557e64f87b18d')]),
+    ('the idle task lets the CPU sleep',
+     ['KernelCore'],
+     lambda i, o: [['patch_kernelidle.py', i[0], o[0]]],
+     [('788c11cf4587fb784ada61b14e943945744a4bb9', 'bb6d83e9115217922bc654553c664a9f2e9526b6')]),
 ]
 
 

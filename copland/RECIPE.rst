@@ -113,19 +113,20 @@ The preferences are set for QEMU's user networking (10.0.2.15/24, router
     python3 mactools/coplandpatch.py "$IMG"            # what is still to do
     python3 mactools/coplandpatch.py "$IMG" --apply
 
-Nine patches to eight libraries in ``Mac OS Folder:System Libraries``, in
+Ten patches to nine libraries in ``Mac OS Folder:System Libraries``, in
 order: kernel memory pool (``MemAllocatorGlobals``, ``MemAllocators``),
 ``68kEnvironment:MixedMode``, ``AppleEventsBundle:AppleEvents``,
 ``AppleEventsBundle:AppleEventsLib``, ``Processes``,
-``68kEnvironment:TrapTable``, ``MenusBundle``, ``CodeFragmentServer`` (two
-stages). Each library is recognized by its hash: an original is patched,
-the result checked against the known patched file, written and read back;
-a patched one is left alone; any other version is reported and not
-touched. With the kernel pool patch Copland boots with more than ~85 MB
-(tested up to 512 MB).
+``68kEnvironment:TrapTable``, ``MenusBundle``, ``CodeFragmentServer``
+(two stages), ``KernelCore`` (idle CPU use). Each library is recognized
+by its hash: an original is patched, the result checked against the
+known patched file, written and read back; a patched one is left alone;
+any other version is reported and not touched. With the kernel pool
+patch Copland boots with more than ~85 MB (tested up to 512 MB).
 
-*Verified:* applied to a fresh install, all nine libraries are identical to
-the reference disk's (both forks), and a second run changes nothing.
+*Verified:* applied to a fresh install, the libraries of the first nine
+patches are identical to the reference disk's (both forks), and a second
+run changes nothing.
 
 5. Watchdog
 ===========
