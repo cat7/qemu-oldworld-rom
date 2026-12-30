@@ -1747,6 +1747,12 @@ static void ati_mach64_mmio_write(void *opaque, hwaddr addr, uint64_t data,
         switch (addr) {
         case ATI_DAC_W_INDEX:
             s->dac_wr_index = (uint8_t)data;
+            /*
+             * Loading the write index restarts the R,G,B component
+             * sequence, as on any VGA-style RAMDAC. Without this a single
+             * stray DAC_DATA access rotates every later palette entry.
+             */
+            s->dac_comp_index = 0;
             break;
         case ATI_DAC_MASK:
             s->dac_mask = (uint8_t)data;
