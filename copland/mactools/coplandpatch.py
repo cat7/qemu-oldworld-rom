@@ -66,6 +66,10 @@ STEPS = [
      ['CodeFragmentServer'],
      lambda i, o: [['patch_cfmprocdepth.py', i[0], o[0]]],
      [('3cf140a2729f6a391adb79f99f4cbdc13b77b7b1', '531a2660a70761ea95ea8b3589c557e64f87b18d')]),
+    ('an application can be opened again after it quit',
+     ['Resources'],
+     lambda i, o: [['patch_appresfork.py', i[0], o[0]]],
+     [('95e8731e2a052cd5c5c65851b1365f981aa024c0', '9c5e400ff5934a02979ffaed33f2dd08800269e5')]),
 ]
 
 
